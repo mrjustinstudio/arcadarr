@@ -1,0 +1,20 @@
+{
+  "name": "Arcadarr",
+  "short_name": "Arcadarr",
+  "description": "Self-hosted retro ROM library manager — *arr-style.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0c0c1a",
+  "theme_color": "#0c0c1a",
+  "categories": ["utilities", "entertainment"],
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

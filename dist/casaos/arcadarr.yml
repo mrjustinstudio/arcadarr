@@ -1,0 +1,50 @@
+name: arcadarr
+services:
+  arcadarr:
+    image: ghcr.io/mrjustinstudio/arcadarr:latest
+    container_name: arcadarr
+    restart: unless-stopped
+    ports:
+      - target: 6502
+        published: "6502"
+        protocol: tcp
+    environment:
+      ARCADARR_DATA_DIR: /data
+      ARCADARR_LIBRARY_DIR: /library
+      PUID: $PUID
+      PGID: $PGID
+      TZ: $TZ
+    volumes:
+      - type: bind
+        source: /DATA/AppData/$AppID/data
+        target: /data
+      - type: bind
+        source: /DATA/Media/Roms
+        target: /library
+    x-casaos:
+      author: Arcadarr contributors
+      developer: Arcadarr contributors
+      icon: https://raw.githubusercontent.com/mrjustinstudio/arcadarr/main/frontend/public/favicon.svg
+      tagline:
+        en_us: ROM library manager for retro games
+      description:
+        en_us: >-
+          *arr-style ROM library manager. Monitors wanted titles, sources
+          ROMs from configured indexers, verifies downloads against
+          No-Intro and Redump hash databases, organizes files into a
+          configurable folder structure, and surfaces everything through
+          a polished web UI.
+      port_map: "6502"
+      scheme: http
+      hostname: ""
+      index: /
+      category: Media
+      title:
+        en_us: Arcadarr
+      thumbnail: https://raw.githubusercontent.com/mrjustinstudio/arcadarr/main/frontend/public/favicon.svg
+x-casaos:
+  architectures:
+    - amd64
+    - arm64
+  main: arcadarr
+  store_app_id: arcadarr

@@ -1,0 +1,195 @@
+"""Manual import — scan + run.
+
+The actual hashing / verification / edition-creation lives in
+``services.import_pipeline``; this module is just the HTTP shape and
+the path-safety guard.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from .. import runtime_config
+from ..config import settings
+from ..db import SessionLocal
+from ..models import Platform
+from ..services import import_pipeline, library_scan
+from .schemas import ImportCandidate, ImportRunRequest
+
+router = APIRouter(prefix="/api/import", tags=["import"])
+
+SCAN_MAX_FILES = 5000
+
+
+def _session():
+    with SessionLocal() as s:
+        yield s
+
+
+def _safe_resolve(raw: str) -> Path:
+    """Refuse paths outside the configured library / data dir."""
+    candidate = Path(raw).expanduser().resolve()
+    allowed_roots = [settings.data_dir.resolve()]
+    if settings.library_dir is not None:
+        allowed_roots.append(settings.library_dir.resolve())
+    for root in allowed_roots:
+        try:
+            candidate.relative_to(root)
+            return candidate
+        except ValueError:
+            continue
+    raise HTTPException(
+        status_code=400,
+        detail=f"Path '{raw}' is outside the configured library / data dirs.",
+    )
+
+
+@router.post("/scan", response_model=list[ImportCandidate])
+def scan(
+    path: str = Query(..., description="Folder to scan; must be under library_dir or data_dir"),
+    s: Session = Depends(_session),
+) -> list[ImportCandidate]:
+    root = _safe_resolve(path)
+    if not root.exists():
+        raise HTTPException(status_code=404, detail=f"Path does not exist: {root}")
+    if not root.is_dir():
+        raise HTTPException(status_code=400, detail=f"Not a directory: {root}")
+
+    ext_map = import_pipeline.platform_extension_map(s)
+    candidates: list[ImportCandidate] = []
+    seen = 0
+
+    for file in root.rglob("*"):
+        if not file.is_file():
+            continue
+        seen += 1
+        if seen > SCAN_MAX_FILES:
+            break
+
+        ext = file.suffix.lower()
+        platform = ext_map.get(ext)
+        proposed_title = import_pipeline.normalize_title(file.name)
+        proposed_game_id = None
+        if platform is not None and proposed_title:
+            match = import_pipeline.match_game(proposed_title, platform.id, s)
+            if match is not None:
+                proposed_game_id = match.id
+
+        candidates.append(
+            ImportCandidate(
+                file_path=str(file),
+                file_size=file.stat().st_size,
+                extension=ext,
+                proposed_platform_slug=platform.slug if platform is not None else None,
+                proposed_title=proposed_title,
+                proposed_game_id=proposed_game_id,
+            )
+        )
+
+    candidates.sort(key=lambda c: (c.proposed_platform_slug is None, c.file_path))
+    return candidates
+
+
+@router.post("/run")
+def run(
+    payload: ImportRunRequest = Body(...),
+    s: Session = Depends(_session),
+) -> dict:
+    """Create Editions for the approved file paths. Files without a
+    matching game are skipped; their paths come back in ``skipped``."""
+    imported: list[int] = []
+    skipped: list[str] = []
+
+    for raw in payload.file_paths:
+        try:
+            fp = _safe_resolve(raw)
+        except HTTPException:
+            skipped.append(raw)
+            continue
+        if not fp.exists() or not fp.is_file():
+            skipped.append(raw)
+            continue
+
+        edition = import_pipeline.import_path(s, fp)
+        if edition is None:
+            skipped.append(raw)
+            continue
+        s.flush()
+        imported.append(edition.id)
+
+    s.commit()
+    return {"imported": imported, "skipped": skipped}
+
+
+# ---------- library scan (import in place) ----------
+
+
+class LibraryScanRequest(BaseModel):
+    systems: list[str] | None = None
+    monitor: bool = False
+    hash_max_mb: int = Field(default=1024, ge=0, le=65536)
+
+
+def _scan_root() -> Path:
+    """The library folder the wizard recorded (``library.root``) when it is
+    inside the mounted library, otherwise the library itself."""
+    if settings.library_dir is None:
+        raise HTTPException(status_code=400, detail="No library folder is configured (ARCADARR_LIBRARY_DIR).")
+    lib = settings.library_dir.resolve()
+    raw = runtime_config.get_with_fallback("library.root", None)
+    if raw:
+        candidate = Path(str(raw)).expanduser().resolve()
+        try:
+            candidate.relative_to(lib)
+            if candidate.is_dir():
+                return candidate
+        except ValueError:
+            pass
+    return lib
+
+
+@router.get("/library-scan")
+def library_scan_state() -> dict:
+    """Progress of the current (or last) library scan, plus the system
+    folders a scan would read and the ones it would skip."""
+    out = library_scan.state()
+    try:
+        root = _scan_root()
+        with SessionLocal() as s:
+            slugs = set(s.scalars(select(Platform.slug)).all())
+        pairs, skipped = library_scan.plan(root, slugs)
+        out["available"] = [{"folder": f, "platform": slug} for f, slug in pairs]
+        out["unrecognised"] = skipped
+        out["scan_root"] = str(root)
+    except (HTTPException, OSError) as e:
+        out["available"] = []
+        out["unrecognised"] = []
+        out["scan_root"] = None
+        out["problem"] = getattr(e, "detail", None) or str(e)
+    return out
+
+
+@router.post("/library-scan", status_code=202)
+def library_scan_start(payload: LibraryScanRequest = Body(default_factory=LibraryScanRequest)) -> dict:
+    """Record the ROMs already in the library where they are: nothing is
+    moved, copied, renamed or written in the library folder."""
+    root = _scan_root()
+    try:
+        return library_scan.start(
+            root,
+            systems=payload.systems,
+            monitor=payload.monitor,
+            hash_max_bytes=payload.hash_max_mb * 1024 * 1024,
+        )
+    except RuntimeError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+
+
+@router.post("/library-scan/stop")
+def library_scan_stop() -> dict:
+    return library_scan.stop()

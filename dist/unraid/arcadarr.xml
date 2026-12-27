@@ -1,0 +1,80 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>arcadarr</Name>
+  <Repository>ghcr.io/mrjustinstudio/arcadarr:latest</Repository>
+  <Registry>https://github.com/mrjustinstudio/arcadarr/pkgs/container/arcadarr</Registry>
+  <Network>bridge</Network>
+  <MyIP/>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/mrjustinstudio/arcadarr/issues</Support>
+  <Project>https://github.com/mrjustinstudio/arcadarr</Project>
+  <Overview>An *arr-style ROM library manager for retro games. Monitors wanted titles, sources ROMs from configured indexers, verifies downloads against No-Intro and Redump hash databases, organizes files into a configurable folder structure, and surfaces everything through a polished web UI.</Overview>
+  <Category>MediaServer:Other</Category>
+  <WebUI>http://[IP]:[PORT:6502]/</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/mrjustinstudio/arcadarr/main/dist/unraid/arcadarr.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/mrjustinstudio/arcadarr/main/frontend/public/favicon.svg</Icon>
+  <ExtraParams/>
+  <PostArgs/>
+  <CPUset/>
+  <DateInstalled>0</DateInstalled>
+  <DonateText/>
+  <DonateLink/>
+  <Description>An *arr-style ROM library manager for retro games. Drop your No-Intro and Redump dat files into the dats folder; configure Prowlarr and a torrent / Usenet client; the rest happens on its own.</Description>
+  <Networking>
+    <Mode>bridge</Mode>
+    <Publish>
+      <Port>
+        <HostPort>6502</HostPort>
+        <ContainerPort>6502</ContainerPort>
+        <Protocol>tcp</Protocol>
+      </Port>
+    </Publish>
+  </Networking>
+  <Data>
+    <Volume>
+      <HostDir>/mnt/user/appdata/arcadarr</HostDir>
+      <ContainerDir>/data</ContainerDir>
+      <Mode>rw</Mode>
+    </Volume>
+    <Volume>
+      <HostDir>/mnt/user/roms</HostDir>
+      <ContainerDir>/library</ContainerDir>
+      <Mode>rw</Mode>
+    </Volume>
+  </Data>
+  <Environment>
+    <Variable>
+      <Value>UTC</Value>
+      <Name>TZ</Name>
+      <Mode/>
+    </Variable>
+    <Variable>
+      <Value>/data</Value>
+      <Name>ARCADARR_DATA_DIR</Name>
+      <Mode/>
+    </Variable>
+    <Variable>
+      <Value>/library</Value>
+      <Name>ARCADARR_LIBRARY_DIR</Name>
+      <Mode/>
+    </Variable>
+    <Variable>
+      <Value>99</Value>
+      <Name>PUID</Name>
+      <Mode/>
+    </Variable>
+    <Variable>
+      <Value>100</Value>
+      <Name>PGID</Name>
+      <Mode/>
+    </Variable>
+  </Environment>
+  <Labels/>
+  <Config Name="WebUI" Target="6502" Default="6502" Mode="tcp" Description="Web UI port" Type="Port" Display="always" Required="true" Mask="false">6502</Config>
+  <Config Name="Data" Target="/data" Default="/mnt/user/appdata/arcadarr" Mode="rw" Description="Where Arcadarr stores its database, dat files, indexer YAMLs, and cover art." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/arcadarr</Config>
+  <Config Name="Library" Target="/library" Default="/mnt/user/roms" Mode="rw" Description="Your ROM library root. Hardlinks land here." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/roms</Config>
+  <Config Name="PUID" Target="PUID" Default="99" Mode="" Description="User that owns the data and ROM folders (99 is nobody on Unraid)." Type="Variable" Display="advanced" Required="false" Mask="false">99</Config>
+  <Config Name="PGID" Target="PGID" Default="100" Mode="" Description="Group that owns the data and ROM folders (100 is users on Unraid)." Type="Variable" Display="advanced" Required="false" Mask="false">100</Config>
+  <Config Name="Time zone" Target="TZ" Default="UTC" Mode="" Description="IANA time-zone string." Type="Variable" Display="always" Required="false" Mask="false">UTC</Config>
+</Container>

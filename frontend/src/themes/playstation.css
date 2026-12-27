@@ -1,0 +1,48 @@
+/* PlayStation — original PS1 warm gray. Sidebar nav glyphs colored to
+   the PS face buttons: ✕ blue, ○ red, △ green, □ purple. The faceplate
+   tile pattern lives in --bg-image. */
+html[data-theme='playstation'] {
+  --color-bg: #e6e8ec;
+  --color-surface: #f3f4f7;
+  --color-surface-2: #dcdfe5;
+  --color-ink: #2a2a32;
+  --color-ink-dim: #6b6b78;
+  --color-accent: #4169e1;
+  --color-accent-2: #dc143c;
+  --color-line: rgba(0, 0, 0, 0.10);
+
+  --font-display: 'Rajdhani', system-ui, sans-serif;
+  --font-body: 'Rajdhani', system-ui, sans-serif;
+  --font-mono: 'Share Tech Mono', ui-monospace, monospace;
+
+  --bg-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 80 80'><g fill='none' stroke='%23000' stroke-opacity='0.04' stroke-width='1.5'><path d='M14 14 l8 8 M22 14 l-8 8'/><circle cx='60' cy='20' r='4'/><path d='M20 56 l4 -8 l4 8 z'/><rect x='54' y='54' width='8' height='8'/></g></svg>");
+  --bg-overlay: none;
+  --topbar-strip: linear-gradient(90deg, #4169e1, #dc143c, #228b22, #8b008b);
+}
+
+html[data-theme='playstation'] body { background-color: var(--color-bg); }
+
+html[data-theme='playstation'] .font-display {
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+html[data-theme='playstation'] aside .font-display {
+  color: #2a2a32 !important;
+}
+
+/* Tint each sidebar nav glyph to its PS face-button color. The order
+   below matches the NAV array in App.jsx. */
+html[data-theme='playstation'] aside nav a:nth-child(1) span:first-child { color: #2a2a32; }
+html[data-theme='playstation'] aside nav a:nth-child(2) span:first-child { color: #4169e1; } /* ✕ */
+html[data-theme='playstation'] aside nav a:nth-child(3) span:first-child { color: #dc143c; } /* ○ */
+html[data-theme='playstation'] aside nav a:nth-child(4) span:first-child { color: #228b22; } /* △ */
+html[data-theme='playstation'] aside nav a:nth-child(5) span:first-child { color: #8b008b; } /* □ */
+
+html[data-theme='playstation'] .sidebar-link { color: var(--color-ink-dim); }
+html[data-theme='playstation'] .sidebar-link:hover { color: var(--color-ink); }
+html[data-theme='playstation'] .sidebar-active {
+  color: var(--color-ink);
+  background: rgba(0, 0, 0, 0.04);
+  border-left: 2px solid var(--color-accent);
+}

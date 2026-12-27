@@ -1,0 +1,516 @@
+"""``arcadarr`` CLI subcommands.
+
+Stdlib argparse only — no new top-level dependency. ``main.run()``
+dispatches into this module so ``arcadarr backup`` etc. work without
+the operator starting the FastAPI server.
+
+Each subcommand is a small ``cmd_<name>`` function. Add a new one by:
+
+1. Writing ``cmd_foo(args) -> int`` that returns an exit code.
+2. Registering it in ``COMMANDS`` below.
+3. Wiring its argparse parser in ``build_parser``.
+
+CLI commands run with the same ``settings`` + ``init_db`` setup as the
+server, so they see the operator's existing config + database.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections.abc import Callable
+
+from .config import settings
+from .db import SessionLocal, init_db
+
+
+def _bootstrap() -> None:
+    """Make sure the DB exists before any subcommand runs queries."""
+    settings.data_dir.mkdir(parents=True, exist_ok=True)
+    init_db()
+
+
+# ---------- backup ----------
+
+
+def cmd_backup(args) -> int:
+    _bootstrap()
+    from .services import backup
+
+    summary = backup.run_backup()
+    if summary.get("skipped"):
+        print(f"Backup skipped: {summary.get('skip_reason') or 'no db yet'}")
+        return 0
+    print(
+        f"Wrote {summary['path']} ({summary['size_bytes']} bytes, "
+        f"{'encrypted' if summary['encrypted'] else 'plain'})"
+    )
+    if summary.get("webhook_ok"):
+        print("Webhook delivery: ok")
+    return 0
+
+
+# ---------- platforms ----------
+
+
+def cmd_platforms(args) -> int:
+    _bootstrap()
+    from sqlalchemy import select
+
+    from .models import Platform
+
+    if args.enable or args.disable:
+        target = args.enable or args.disable
+        with SessionLocal() as s:
+            row = s.scalar(select(Platform).where(Platform.slug == target))
+            if row is None:
+                print(f"Unknown platform: {target}", file=sys.stderr)
+                return 2
+            row.enabled = bool(args.enable)
+            s.commit()
+            verb = "Enabled" if args.enable else "Disabled"
+            print(f"{verb} {row.slug} ({row.name})")
+        return 0
+
+    with SessionLocal() as s:
+        rows = s.scalars(select(Platform).order_by(Platform.name)).all()
+        for r in rows:
+            mark = " " if r.enabled is False else "✓"
+            print(f"{mark}  {r.slug:<14}  {r.name}")
+    return 0
+
+
+# ---------- add ----------
+
+
+def cmd_add(args) -> int:
+    _bootstrap()
+    from sqlalchemy import select
+
+    from . import metadata
+    from .api.games import create_game  # noqa: F401  (import-time side-effects)
+    from .models import Platform
+
+    # Sanity: confirm the platform exists if specified.
+    if args.platform:
+        with SessionLocal() as s:
+            if s.scalar(select(Platform).where(Platform.slug == args.platform)) is None:
+                print(f"Unknown platform: {args.platform}", file=sys.stderr)
+                return 2
+
+    candidates = metadata.search_metadata(args.title, platform_slug=args.platform)
+    if not candidates:
+        print("No metadata candidates. Use --manual to create without provider linkage.", file=sys.stderr)
+        if not args.manual:
+            return 1
+
+    if args.manual:
+        if not args.platform:
+            print("--manual requires --platform", file=sys.stderr)
+            return 2
+        from . import runtime_config  # noqa: F401
+        from .db import SessionLocal as _SL
+        from .models import Game
+
+        with _SL() as s:
+            slug = _slugify(args.title)
+            g = Game(title=args.title, slug=slug, platform_id=_platform_id(s, args.platform))
+            s.add(g)
+            s.commit()
+            print(f"Created game id={g.id} slug={g.slug}")
+        return 0
+
+    # Take the highest-scoring candidate when --yes; otherwise show
+    # the top 5 and prompt.
+    pick = candidates[0]
+    if not args.yes:
+        print("Top metadata candidates:")
+        for i, c in enumerate(candidates[:5], 1):
+            year = (c.release_date or "")[:4]
+            print(
+                f"  {i}. [{c.provider}] {c.title}"
+                + (f" ({year})" if year else "")
+                + (f"  {c.platform_slug}" if c.platform_slug else "")
+            )
+        choice = input("Pick a number (default 1, or q to abort): ").strip()
+        if choice.lower() == "q":
+            return 0
+        try:
+            pick = candidates[int(choice or "1") - 1]
+        except (ValueError, IndexError):
+            print("Bad choice.", file=sys.stderr)
+            return 2
+
+    # Defer to the same code path the API uses.
+    from fastapi.testclient import TestClient
+
+    from .main import create_app
+
+    with TestClient(create_app()) as client:
+        res = client.post(
+            "/api/games",
+            json={
+                "provider": pick.provider,
+                "provider_id": pick.provider_id,
+                "platform_slug": pick.platform_slug or args.platform,
+                "title": pick.title,
+            },
+        )
+        if res.status_code >= 300:
+            print(f"Add failed: HTTP {res.status_code} {res.text}", file=sys.stderr)
+            return 1
+        body = res.json()
+        print(f"Added: id={body['id']} title={body['title']}")
+    return 0
+
+
+def _platform_id(session, slug: str) -> int:
+    from sqlalchemy import select
+
+    from .models import Platform
+
+    p = session.scalar(select(Platform).where(Platform.slug == slug))
+    if p is None:
+        raise SystemExit(f"Unknown platform: {slug}")
+    return p.id
+
+
+def _slugify(text: str) -> str:
+    import re
+
+    out = re.sub(r"[^a-z0-9]+", "-", (text or "").strip().lower()).strip("-")
+    return out or "untitled"
+
+
+# ---------- search ----------
+
+
+def cmd_search(args) -> int:
+    _bootstrap()
+    from . import metadata
+
+    candidates = metadata.search_metadata(args.title, platform_slug=args.platform)
+    if args.json:
+        out = [
+            {
+                "provider": c.provider,
+                "provider_id": c.provider_id,
+                "title": c.title,
+                "platform_slug": c.platform_slug,
+                "release_date": c.release_date,
+                "developer": c.developer,
+                "publisher": c.publisher,
+            }
+            for c in candidates
+        ]
+        print(json.dumps(out, indent=2))
+        return 0
+    if not candidates:
+        print("No matches.")
+        return 1
+    for c in candidates[:20]:
+        year = (c.release_date or "")[:4]
+        print(
+            f"[{c.provider:<14}] {c.title}"
+            + (f" ({year})" if year else "")
+            + (f"  {c.platform_slug}" if c.platform_slug else "")
+        )
+    return 0
+
+
+# ---------- queue ----------
+
+
+def cmd_queue(args) -> int:
+    _bootstrap()
+    from sqlalchemy import select
+
+    from .models import Grab, GrabStatus
+
+    states = (GrabStatus.GRABBED, GrabStatus.DOWNLOADING, GrabStatus.IMPORTING)
+    with SessionLocal() as s:
+        rows = s.scalars(
+            select(Grab).where(Grab.status.in_(states)).order_by(Grab.created_at.desc()),
+        ).all()
+        if not rows:
+            print("Queue is empty.")
+            return 0
+        for r in rows:
+            print(f"[{r.status.value:<11}] {r.release_title}")
+    return 0
+
+
+# ---------- lists export ----------
+
+
+def cmd_lists_export(args) -> int:
+    _bootstrap()
+    from .api.lists import _build_export
+
+    with SessionLocal() as s:
+        payload = _build_export(s, monitored_only=args.monitored_only)
+    print(json.dumps(payload, indent=2 if args.pretty else None))
+    return 0
+
+
+# ---------- settings ----------
+
+
+def cmd_settings(args) -> int:
+    _bootstrap()
+    from . import runtime_config
+    from .api.settings import SECRET_KEYS, WRITABLE_KEYS
+
+    if args.action == "get":
+        if args.key:
+            value = runtime_config.get_with_fallback(args.key)
+            if args.key in SECRET_KEYS and value:
+                print("***")
+            else:
+                print(value if value is not None else "")
+            return 0
+        # Dump all visible keys.
+        for key in sorted(WRITABLE_KEYS):
+            value = runtime_config.get_with_fallback(key)
+            if value is None:
+                continue
+            shown = "***" if key in SECRET_KEYS else value
+            print(f"{key} = {shown}")
+        return 0
+
+    # set
+    if not args.key or args.value is None:
+        print("`settings set` requires --key and --value", file=sys.stderr)
+        return 2
+    if args.key not in WRITABLE_KEYS:
+        print(f"Refusing to write non-allowlisted key: {args.key}", file=sys.stderr)
+        return 2
+    runtime_config.set_value(args.key, args.value)
+    print(f"Saved {args.key}")
+    return 0
+
+
+# ---------- migrate-db ----------
+
+
+def cmd_migrate_db(args) -> int:
+    """Copy every table from the current SQLite DB into a target URL.
+
+    Useful for moving an existing install onto Postgres without losing
+    history. The destination must be reachable + accept connections;
+    we ``Base.metadata.create_all`` on it first, then copy rows in
+    topological order so foreign keys land valid.
+    """
+    from sqlalchemy import create_engine, insert
+    from sqlalchemy.orm import Session as _Session
+
+    from . import db as db_module
+    from .models import Base
+
+    if not args.to:
+        print("--to is required (target SQLAlchemy URL).", file=sys.stderr)
+        return 2
+
+    # Source = current settings (typically SQLite at ARCADARR_DATA_DIR).
+    _bootstrap()
+    source_engine = db_module.get_engine()
+    source_url = str(source_engine.url)
+
+    if args.to == source_url:
+        print("--to URL matches the current database. Nothing to do.")
+        return 0
+
+    print(f"Source: {source_url}")
+    print(f"Target: {args.to}")
+    if not args.yes:
+        confirm = input("Proceed? [y/N] ").strip().lower()
+        if confirm not in ("y", "yes"):
+            print("Aborted.")
+            return 0
+
+    try:
+        target_engine = create_engine(args.to, future=True)
+    except Exception as e:
+        print(f"Could not build engine for target URL: {e}", file=sys.stderr)
+        return 1
+
+    # Create schema on the target.
+    print("Creating schema on target…")
+    Base.metadata.create_all(target_engine)
+    db_module._add_missing_columns(target_engine)
+
+    # Copy in dependency order so foreign keys resolve.
+    tables_in_order = list(Base.metadata.sorted_tables)
+
+    summary: dict[str, int] = {}
+    with _Session(source_engine) as src, _Session(target_engine) as dst:
+        for table in tables_in_order:
+            rows = list(src.execute(table.select()).mappings())
+            if not rows:
+                summary[table.name] = 0
+                continue
+            # Wipe target table (we expect an empty target; this just
+            # makes the operation idempotent if you re-run after
+            # interrupting).
+            dst.execute(table.delete())
+            dst.execute(insert(table), [dict(r) for r in rows])
+            summary[table.name] = len(rows)
+            print(f"  {table.name}: {len(rows)} rows")
+        dst.commit()
+
+    # Postgres tables with serial PKs need their sequences bumped past
+    # the highest copied id so subsequent INSERTs don't collide.
+    if target_engine.dialect.name == "postgresql":
+        print("Adjusting Postgres sequences…")
+        with target_engine.begin() as conn:
+            for table in tables_in_order:
+                if "id" not in table.c:
+                    continue
+                conn.execute(_pg_seq_reset_sql(table.name))
+
+    print(
+        f"\nDone. Migrated {sum(summary.values())} rows across "
+        f"{sum(1 for v in summary.values() if v)} tables."
+    )
+    print("\nNext steps:")
+    print(f"  1. Set ARCADARR_DATABASE_URL={args.to}")
+    print("  2. Restart Arcadarr.")
+    print("  3. (Optional) Verify by browsing the UI; the live row counts should match.")
+    return 0
+
+
+def _pg_seq_reset_sql(table_name: str):
+    """Return a SQL text() that bumps a Postgres sequence past the
+    table's max id. Idempotent and safe on tables whose sequences are
+    already healthy."""
+    from sqlalchemy import text
+
+    # pg_get_serial_sequence returns the canonical sequence name even
+    # when the operator's schema search-path is non-default.
+    return text(
+        f"""
+        SELECT setval(
+            pg_get_serial_sequence('"{table_name}"', 'id'),
+            COALESCE((SELECT MAX(id) FROM "{table_name}"), 1),
+            true
+        )
+        """
+    )
+
+
+# ---------- decrypt-backup ----------
+
+
+def cmd_decrypt_backup(args) -> int:
+    """Decrypt an encrypted backup (.enc) back to the plain .db.gz.
+    The passphrase comes from ARCADARR_BACKUP_PASSPHRASE or a prompt."""
+    import getpass
+    import os
+    from pathlib import Path
+
+    from .services import backup
+
+    src = Path(args.file)
+    if not src.is_file():
+        print(f"No such file: {src}", file=sys.stderr)
+        return 1
+    passphrase = os.environ.get("ARCADARR_BACKUP_PASSPHRASE") or getpass.getpass("Backup passphrase: ")
+    try:
+        plain = backup.decrypt_blob(src.read_bytes(), passphrase)
+    except Exception:
+        print("Could not decrypt: wrong passphrase, or not an Arcadarr backup.", file=sys.stderr)
+        return 1
+    if args.output:
+        Path(args.output).write_bytes(plain)
+        print(f"Wrote {args.output}", file=sys.stderr)
+    else:
+        sys.stdout.buffer.write(plain)
+        sys.stdout.buffer.flush()
+    return 0
+
+
+# ---------- dispatcher ----------
+
+
+COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
+    "backup": cmd_backup,
+    "platforms": cmd_platforms,
+    "add": cmd_add,
+    "search": cmd_search,
+    "queue": cmd_queue,
+    "lists-export": cmd_lists_export,
+    "settings": cmd_settings,
+    "migrate-db": cmd_migrate_db,
+    "decrypt-backup": cmd_decrypt_backup,
+}
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="arcadarr")
+    sub = parser.add_subparsers(dest="cmd")
+
+    sub.add_parser("serve", help="Run the FastAPI server (default).")
+    sub.add_parser("reset-auth", help="Clear all auth-related state.")
+
+    sub.add_parser("backup", help="Take a backup right now (skips on non-SQLite).")
+
+    p_dec = sub.add_parser("decrypt-backup", help="Decrypt an encrypted backup (.enc) to .db.gz.")
+    p_dec.add_argument("file", help="The .db.gz.enc file.")
+    p_dec.add_argument("-o", "--output", help="Write here instead of to standard output.")
+
+    p_pl = sub.add_parser("platforms", help="List platforms or toggle enabled.")
+    p_pl.add_argument("--enable", metavar="SLUG", help="Enable a platform.")
+    p_pl.add_argument("--disable", metavar="SLUG", help="Disable a platform.")
+
+    p_add = sub.add_parser("add", help="Search metadata + create a game.")
+    p_add.add_argument("title")
+    p_add.add_argument("--platform", metavar="SLUG", help="Restrict search.")
+    p_add.add_argument("--yes", "-y", action="store_true", help="Use top candidate without prompting.")
+    p_add.add_argument(
+        "--manual", action="store_true", help="Skip metadata search; create with title + platform only."
+    )
+
+    p_search = sub.add_parser("search", help="Search metadata providers.")
+    p_search.add_argument("title")
+    p_search.add_argument("--platform", metavar="SLUG")
+    p_search.add_argument("--json", action="store_true", help="Emit JSON instead of plain text.")
+
+    sub.add_parser("queue", help="List active grabs.")
+
+    p_le = sub.add_parser("lists-export", help="Export library as JSON.")
+    p_le.add_argument("--monitored-only", action="store_true")
+    p_le.add_argument("--pretty", action="store_true")
+
+    p_set = sub.add_parser("settings", help="Get / set operator settings.")
+    p_set.add_argument("action", choices=["get", "set"])
+    p_set.add_argument("--key", help="Setting key.")
+    p_set.add_argument("--value", help="Setting value (string).")
+
+    p_mig = sub.add_parser(
+        "migrate-db",
+        help="Copy every table from the current DB into a target SQLAlchemy URL.",
+    )
+    p_mig.add_argument(
+        "--to",
+        required=True,
+        metavar="URL",
+        help="Target URL, e.g. postgresql+psycopg://user:pw@host/arcadarr",
+    )
+    p_mig.add_argument(
+        "--yes",
+        "-y",
+        action="store_true",
+        help="Skip the confirmation prompt.",
+    )
+
+    return parser
+
+
+def dispatch(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    cmd = args.cmd
+    if cmd in COMMANDS:
+        return COMMANDS[cmd](args)
+    return -1  # signal "fall back to main.run's handling"

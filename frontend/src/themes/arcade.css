@@ -1,0 +1,56 @@
+/* Arcade — CRT neon, scanlines, near-black */
+html[data-theme='arcade'] {
+  --color-bg: #0c0c1a;
+  --color-surface: #14142a;
+  --color-surface-2: #1c1c36;
+  --color-ink: #f4f4ff;
+  --color-ink-dim: #8888aa;
+  --color-accent: #ff00aa;
+  --color-accent-2: #00ffcc;
+  --color-line: rgba(255, 0, 170, 0.18);
+
+  --font-display: 'Orbitron', system-ui, sans-serif;
+  --font-body: 'Orbitron', system-ui, sans-serif;
+  --font-mono: 'Share Tech Mono', ui-monospace, monospace;
+  --font-logo: 'Press Start 2P', 'Orbitron', system-ui, sans-serif;
+
+  --bg-overlay: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent 2px,
+    rgba(0, 0, 0, 0.18) 2px,
+    rgba(0, 0, 0, 0.18) 4px
+  );
+  --topbar-strip: linear-gradient(90deg, #ff00aa, #00ffcc, #ff00aa);
+}
+
+html[data-theme='arcade'] .font-display {
+  letter-spacing: 0.08em;
+  text-shadow: 0 0 10px rgba(255, 0, 170, 0.55);
+}
+
+/* Press Start 2P is far wider per glyph than Orbitron — shrink the
+   sidebar wordmark so it fits next to the logo mark in 160px. */
+html[data-theme='arcade'] aside .font-display {
+  font-family: var(--font-logo);
+  font-size: 0.55rem;
+  letter-spacing: 0.04em;
+}
+
+html[data-theme='arcade'] .game-card__scanlines {
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent 2px,
+    rgba(0, 0, 0, 0.35) 2px,
+    rgba(0, 0, 0, 0.35) 4px
+  );
+}
+
+html[data-theme='arcade'] .sidebar-link { color: var(--color-ink-dim); }
+html[data-theme='arcade'] .sidebar-link:hover { color: var(--color-accent-2); }
+html[data-theme='arcade'] .sidebar-active {
+  color: var(--color-accent);
+  background: linear-gradient(90deg, rgba(255, 0, 170, 0.16), transparent);
+  border-left: 2px solid var(--color-accent);
+}

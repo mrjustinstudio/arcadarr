@@ -1,0 +1,27 @@
+/* Cartridge — clean dark, *arr-native, IBM Plex Mono */
+html[data-theme='cartridge'] {
+  --color-bg: #1a1a2e;
+  --color-surface: #20203a;
+  --color-surface-2: #292946;
+  --color-ink: #e8e8f5;
+  --color-ink-dim: #9a9ab0;
+  --color-accent: #cba6f7;
+  --color-accent-2: #89b4fa;
+  --color-line: rgba(203, 166, 247, 0.18);
+
+  --font-display: 'IBM Plex Mono', ui-monospace, monospace;
+  --font-body: 'IBM Plex Mono', ui-monospace, monospace;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+
+  --bg-overlay: none;
+  --topbar-strip: linear-gradient(90deg, #cba6f7, #89b4fa);
+}
+
+html[data-theme='cartridge'] .font-display { letter-spacing: 0.02em; }
+
+html[data-theme='cartridge'] .sidebar-link { color: var(--color-ink-dim); }
+html[data-theme='cartridge'] .sidebar-link:hover { color: var(--color-ink); }
+html[data-theme='cartridge'] .sidebar-active {
+  color: var(--color-accent);
+  background: rgba(203, 166, 247, 0.08);
+}

@@ -1,0 +1,50 @@
+/* Ghost — frosted glass, atomic purple. The signature theme. */
+html[data-theme='ghost'] {
+  --color-bg: #100820;
+  --color-surface: rgba(255, 255, 255, 0.06);
+  --color-surface-2: rgba(255, 255, 255, 0.04);
+  --color-ink: #f3eaff;
+  --color-ink-dim: #b6a4d4;
+  --color-accent: #d4a8ff;
+  --color-accent-2: #9d6bff;
+  --color-line: rgba(212, 168, 255, 0.18);
+
+  --font-display: 'Orbitron', system-ui, sans-serif;
+  --font-body: 'Rajdhani', system-ui, sans-serif;
+  --font-mono: 'Share Tech Mono', ui-monospace, monospace;
+
+  --bg-image:
+    radial-gradient(circle at 15% 20%, rgba(157, 107, 255, 0.32), transparent 45%),
+    radial-gradient(circle at 85% 80%, rgba(212, 168, 255, 0.22), transparent 50%),
+    linear-gradient(180deg, #100820 0%, #1a0e2e 100%);
+  --bg-overlay: none;
+  --topbar-strip: none;
+}
+
+html[data-theme='ghost'] .surface,
+html[data-theme='ghost'] .surface-2 {
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+html[data-theme='ghost'] aside {
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  background: rgba(16, 8, 32, 0.65) !important;
+}
+
+html[data-theme='ghost'] header {
+  background: rgba(16, 8, 32, 0.55) !important;
+}
+
+html[data-theme='ghost'] .font-display { letter-spacing: 0.05em; }
+
+html[data-theme='ghost'] .sidebar-link { color: var(--color-ink-dim); }
+html[data-theme='ghost'] .sidebar-link:hover { color: var(--color-ink); }
+html[data-theme='ghost'] .sidebar-active {
+  color: var(--color-accent);
+  background: linear-gradient(90deg, rgba(212, 168, 255, 0.18), transparent);
+  border-left: 2px solid var(--color-accent);
+}

@@ -1,0 +1,27 @@
+Arcadarr is starting up.
+
+  Release: {{ .Release.Name }}
+  Image:   {{ include "arcadarr.image" . }}
+
+Once the pod reports Ready:
+
+{{- if .Values.ingress.enabled }}
+  http(s)://{{ (index .Values.ingress.hosts 0).host }}/
+{{- else if eq .Values.service.type "LoadBalancer" }}
+  Watch the service for an external IP:
+    kubectl --namespace {{ .Release.Namespace }} get svc {{ include "arcadarr.fullname" . }} -w
+{{- else }}
+  Port-forward locally:
+    kubectl --namespace {{ .Release.Namespace }} port-forward svc/{{ include "arcadarr.fullname" . }} 6502:{{ .Values.service.port }}
+  Then open http://localhost:6502/
+{{- end }}
+
+Persistence:
+{{- if .Values.persistence.data.enabled }}
+  Data:    PVC {{ include "arcadarr.fullname" . }}-data ({{ .Values.persistence.data.size }})
+{{- end }}
+{{- if .Values.persistence.library.enabled }}
+  Library: PVC {{ include "arcadarr.fullname" . }}-library ({{ .Values.persistence.library.size }}) at {{ .Values.persistence.library.mountPath }}
+{{- else }}
+  Library: not mounted. Set persistence.library.enabled=true (or .existingClaim) to point at your ROM volume.
+{{- end }}

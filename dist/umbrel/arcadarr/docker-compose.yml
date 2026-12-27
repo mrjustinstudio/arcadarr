@@ -1,0 +1,21 @@
+version: "3.7"
+
+services:
+  app_proxy:
+    environment:
+      APP_HOST: arcadarr_web_1
+      APP_PORT: 6502
+
+  web:
+    image: ghcr.io/mrjustinstudio/arcadarr:v0.11.0@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    restart: on-failure
+    stop_grace_period: 1m
+    environment:
+      ARCADARR_DATA_DIR: /data
+      ARCADARR_LIBRARY_DIR: /library
+      PUID: 1000
+      PGID: 1000
+      TZ: ${TZ:-UTC}
+    volumes:
+      - ${APP_DATA_DIR}/data:/data
+      - ${UMBREL_ROOT}/data/storage/library:/library

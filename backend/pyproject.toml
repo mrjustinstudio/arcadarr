@@ -1,0 +1,87 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "arcadarr"
+dynamic = ["version"]
+description = "An *arr-style ROM library manager for retro games"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "GPL-3.0-or-later" }
+authors = [{ name = "Arcadarr contributors" }]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Framework :: FastAPI",
+    "Intended Audience :: End Users/Desktop",
+    "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Topic :: System :: Archiving",
+]
+dependencies = [
+    "fastapi>=0.168",
+    "uvicorn[standard]>=0.56",
+    "sqlalchemy>=2.1",
+    "pydantic>=2.14",
+    "pydantic-settings>=2.16",
+    "httpx>=0.29",
+    "python-multipart>=0.0.34",
+    "itsdangerous>=2.2",
+    "PyYAML>=6.0.4",
+    "python-dateutil>=2.9",
+    "beautifulsoup4>=4.15",
+    "cryptography>=51",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=9.2",
+    "pytest-asyncio>=1.5",
+    "ruff>=0.17",
+    "httpx>=0.29",
+]
+
+[project.scripts]
+arcadarr = "arcadarr.main:run"
+
+[tool.hatch.version]
+# Written once, in arcadarr/__init__.py.
+path = "arcadarr/__init__.py"
+
+# The built web app (arcadarr/static, made by `npm run build` in
+# frontend/) is ignored by git, so hatch would leave it out. "artifacts"
+# puts it back into both the sdist and the wheel. Build the frontend
+# first: without it, pipx and Homebrew installs would serve the API only.
+[tool.hatch.build.targets.sdist]
+artifacts = ["arcadarr/static/"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["arcadarr"]
+artifacts = ["arcadarr/static/"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "W"]
+# B008: function-call-in-default-argument trips on every FastAPI Depends()
+# usage; the framework requires this pattern, so it's not actionable.
+# UP042: replace-str-enum suggests Python 3.11 StrEnum, but SQLAlchemy's
+# values_callable interaction is documented for `(str, enum.Enum)`; we
+# keep that idiom until we have time to migrate carefully.
+ignore = ["B008", "UP042"]
+
+[tool.ruff.lint.per-file-ignores]
+# arcadarr/organize/platforms.py is a one-line-per-platform definition
+# table; splitting each row onto multiple lines hurts readability of the
+# data more than the long-line warning helps.
+"arcadarr/organize/platforms.py" = ["E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"

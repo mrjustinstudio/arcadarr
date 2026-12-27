@@ -1,0 +1,133 @@
+# Full-stack docker-compose example.
+#
+# Spins up Arcadarr alongside the companion apps a typical home-lab
+# operator runs: Prowlarr (indexer aggregator) and qBittorrent
+# (download client). Postgres is included as a comment-block — flip
+# it on if your library is large enough to want a real database.
+#
+# Save this as docker-compose.yml in a fresh directory, set
+# PUID/PGID/TZ to match your host, and:
+#
+#   docker compose up -d
+#
+# Then:
+#   - http://localhost:6502   Arcadarr (first-run wizard walks you
+#                             through pointing it at Prowlarr + qBit)
+#   - http://localhost:9696   Prowlarr
+#   - http://localhost:8080   qBittorrent (default password "adminadmin")
+#
+# Wire-up after first boot:
+#   1. Prowlarr → Settings → Apps → add Arcadarr (URL
+#      http://arcadarr:6502, copy API key from Arcadarr's
+#      Settings → Security)
+#   2. Arcadarr → wizard → Indexers step → Prowlarr URL
+#      http://prowlarr:9696, paste API key from Prowlarr →
+#      Settings → General
+#   3. Arcadarr → wizard → Download client step → qBittorrent URL
+#      http://qbittorrent:8080, default creds admin / adminadmin
+#      (change qBit's password on first login).
+#
+# All four containers live on the `arcadarr-net` bridge network so
+# they can reach each other by service name.
+
+x-defaults: &defaults
+  restart: unless-stopped
+  environment: &env
+    PUID: ${PUID:-1000}
+    PGID: ${PGID:-1000}
+    TZ: ${TZ:-America/New_York}
+
+networks:
+  arcadarr-net:
+    driver: bridge
+
+services:
+  arcadarr:
+    <<: *defaults
+    image: ghcr.io/mrjustinstudio/arcadarr:latest
+    container_name: arcadarr
+    networks: [arcadarr-net]
+    ports:
+      - "6502:6502"
+    environment:
+      <<: *env
+      ARCADARR_DATA_DIR: /data
+      ARCADARR_LIBRARY_DIR: /library
+      # Optional: a community-indexers registry (none by default).
+      # ARCADARR_FEDERATION_REGISTRY_URL: https://example.com/registry.json
+      # Uncomment to use Postgres (also uncomment the postgres
+      # service block below):
+      # ARCADARR_DATABASE_URL: postgresql+psycopg://arcadarr:${POSTGRES_PASSWORD:-arcadarr}@postgres:5432/arcadarr
+    volumes:
+      - ./data/arcadarr:/data
+      # Point this at your ROM library. Arcadarr hardlinks imports
+      # from the qBit completed dir into here, so the same volume
+      # has to be reachable by both containers (see qbittorrent
+      # below — it mounts the same paths).
+      - ./library:/library
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:6502/api/system/health').read()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    # Wait for Postgres if you uncommented it. Otherwise this can be
+    # removed.
+    # depends_on:
+    #   postgres:
+    #     condition: service_healthy
+
+  prowlarr:
+    <<: *defaults
+    image: lscr.io/linuxserver/prowlarr:latest
+    container_name: prowlarr
+    networks: [arcadarr-net]
+    ports:
+      - "9696:9696"
+    volumes:
+      - ./data/prowlarr:/config
+
+  qbittorrent:
+    <<: *defaults
+    image: lscr.io/linuxserver/qbittorrent:latest
+    container_name: qbittorrent
+    networks: [arcadarr-net]
+    ports:
+      - "8080:8080"     # web UI
+      - "6881:6881"     # bittorrent
+      - "6881:6881/udp"
+    environment:
+      <<: *env
+      WEBUI_PORT: 8080
+    volumes:
+      - ./data/qbittorrent:/config
+      # Same paths as arcadarr above so hardlink-organize works
+      # cross-container. Operators often map /downloads to a
+      # cache-on-NVMe disk and /library to a slower RAID array.
+      - ./downloads:/downloads
+      - ./library:/library
+
+  # ---- Optional: Postgres ----
+  # Uncomment this block AND the ARCADARR_DATABASE_URL line above to
+  # run on Postgres. After flipping the env var, run
+  #   docker compose run --rm arcadarr arcadarr migrate-db --to \
+  #       postgresql+psycopg://arcadarr:<pw>@postgres:5432/arcadarr --yes
+  # to copy your existing SQLite data over before restarting.
+  #
+  # postgres:
+  #   <<: *defaults
+  #   image: postgres:16
+  #   container_name: arcadarr-postgres
+  #   networks: [arcadarr-net]
+  #   environment:
+  #     <<: *env
+  #     POSTGRES_USER: arcadarr
+  #     POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-arcadarr}
+  #     POSTGRES_DB: arcadarr
+  #   volumes:
+  #     - ./data/postgres:/var/lib/postgresql/data
+  #   healthcheck:
+  #     test: ["CMD-SHELL", "pg_isready -U arcadarr"]
+  #     interval: 10s
+  #     timeout: 5s
+  #     retries: 5

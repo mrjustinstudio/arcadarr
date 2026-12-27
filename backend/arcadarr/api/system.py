@@ -1,0 +1,443 @@
+"""System status, dat-file management, loop control."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, File, HTTPException, UploadFile
+from pydantic import BaseModel
+
+from .. import runtime_config, verification
+from ..config import settings
+from ..services import intervals, loop_status, wizard
+
+router = APIRouter(prefix="/api/system", tags=["system"])
+
+
+class DatInfo(BaseModel):
+    source: str
+    name: str
+    version: str | None = None
+    path: str | None = None
+    entry_count: int
+
+
+class LoopRunOut(BaseModel):
+    started_at: float
+    finished_at: float
+    ok: bool
+    message: str | None = None
+    detail: dict | None = None
+
+
+class LoopInfo(BaseModel):
+    name: str
+    enabled: bool
+    interval_seconds: int
+    next_run_at: float | None = None
+    last_run: LoopRunOut | None = None
+
+
+# ---------- dats ----------
+
+
+@router.get("/dats", response_model=list[DatInfo])
+def list_dats() -> list[DatInfo]:
+    return [
+        DatInfo(
+            source=idx.source,
+            name=idx.name,
+            version=idx.version,
+            path=idx.path,
+            entry_count=idx.entry_count,
+        )
+        for idx in verification.loaded_dats()
+    ]
+
+
+@router.post("/dats/refresh", response_model=list[DatInfo])
+def refresh_dats() -> list[DatInfo]:
+    settings.dats_dir.mkdir(parents=True, exist_ok=True)
+    verification.load_all_dats(settings.dats_dir)
+    return list_dats()
+
+
+class DatSourceIn(BaseModel):
+    name: str
+    url: str
+    classification: str = "unknown"
+    auth_header: str | None = None
+    enabled: bool = True
+
+
+class DatSourceOut(BaseModel):
+    id: int
+    name: str
+    url: str
+    classification: str
+    enabled: bool
+    last_fetched_at: str | None = None
+    last_status: str | None = None
+    last_size_bytes: int | None = None
+
+
+@router.get("/dats/sources", response_model=list[DatSourceOut])
+def list_dat_sources() -> list[DatSourceOut]:
+    from sqlalchemy import select
+
+    from ..db import SessionLocal
+    from ..models import DatSource
+
+    with SessionLocal() as s:
+        rows = s.scalars(select(DatSource).order_by(DatSource.name)).all()
+        return [
+            DatSourceOut(
+                id=r.id,
+                name=r.name,
+                url=r.url,
+                classification=r.classification,
+                enabled=r.enabled,
+                last_fetched_at=str(r.last_fetched_at) if r.last_fetched_at else None,
+                last_status=r.last_status,
+                last_size_bytes=r.last_size_bytes,
+            )
+            for r in rows
+        ]
+
+
+@router.post("/dats/sources", response_model=DatSourceOut, status_code=201)
+def create_dat_source(payload: DatSourceIn) -> DatSourceOut:
+    from sqlalchemy import select
+
+    from ..db import SessionLocal
+    from ..models import DatSource
+
+    if payload.classification not in {"nointro", "redump", "unknown"}:
+        raise HTTPException(
+            status_code=400,
+            detail="classification must be one of nointro / redump / unknown",
+        )
+    with SessionLocal() as s:
+        if s.scalar(select(DatSource).where(DatSource.name == payload.name)) is not None:
+            raise HTTPException(status_code=409, detail="A source with that name exists.")
+        row = DatSource(
+            name=payload.name,
+            url=payload.url,
+            classification=payload.classification,
+            auth_header=payload.auth_header,
+            enabled=payload.enabled,
+        )
+        s.add(row)
+        s.commit()
+        s.refresh(row)
+        return DatSourceOut(
+            id=row.id,
+            name=row.name,
+            url=row.url,
+            classification=row.classification,
+            enabled=row.enabled,
+            last_fetched_at=None,
+            last_status=None,
+            last_size_bytes=None,
+        )
+
+
+@router.delete("/dats/sources/{source_id}", status_code=204)
+def delete_dat_source(source_id: int) -> None:
+    from ..db import SessionLocal
+    from ..models import DatSource
+
+    with SessionLocal() as s:
+        row = s.get(DatSource, source_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="Source not found")
+        s.delete(row)
+        s.commit()
+
+
+@router.post("/dats/sources/run-now")
+def run_dat_fetcher_now() -> dict:
+    from ..services.dat_fetcher import run_dat_fetcher
+
+    return run_dat_fetcher()
+
+
+@router.post("/dats/upload", response_model=list[DatInfo])
+async def upload_dat(file: UploadFile = File(...)) -> list[DatInfo]:
+    """Accept a single .dat / .xml file and drop it into the dats dir
+    alongside whatever's already there. Source classification still
+    happens at parse time — for explicit classification put the file
+    in a sub-folder named ``no-intro/`` or ``redump/`` afterward."""
+    if not file.filename or not file.filename.lower().endswith((".dat", ".xml")):
+        raise HTTPException(
+            status_code=400,
+            detail="Cover must be a .dat or .xml Logiqx file.",
+        )
+    settings.dats_dir.mkdir(parents=True, exist_ok=True)
+    target = settings.dats_dir / file.filename
+    body = await file.read()
+    if not body:
+        raise HTTPException(status_code=400, detail="Empty file.")
+    target.write_bytes(body)
+    verification.load_all_dats(settings.dats_dir)
+    return list_dats()
+
+
+# ---------- loops ----------
+
+
+KNOWN_LOOPS = [
+    "queue_watcher",
+    "grab_sweep",
+    "discovery",
+    "rescan",
+    "backup",
+    "library_audit",
+    "digest",
+    "dat_fetcher",
+    "import_lists",
+]
+
+
+@router.get("/loops", response_model=list[LoopInfo])
+def list_loops() -> list[LoopInfo]:
+    out: list[LoopInfo] = []
+    for name in KNOWN_LOOPS:
+        last = loop_status.last_run(name)
+        out.append(
+            LoopInfo(
+                name=name,
+                enabled=intervals.is_enabled(name),
+                interval_seconds=intervals.get_interval(name),
+                next_run_at=loop_status.next_run(name),
+                last_run=(
+                    LoopRunOut(
+                        started_at=last.started_at,
+                        finished_at=last.finished_at,
+                        ok=last.ok,
+                        message=last.message,
+                        detail=last.detail,
+                    )
+                    if last
+                    else None
+                ),
+            )
+        )
+    return out
+
+
+@router.post("/loops/{name}/run", response_model=LoopRunOut)
+def trigger_loop(name: str) -> LoopRunOut:
+    """Run a loop body once, synchronously, and return the recorded run."""
+    if name == "queue_watcher":
+        from ..services.queue_watcher import run_queue_watcher
+
+        runner = run_queue_watcher
+    elif name == "grab_sweep":
+        from ..services.grab_sweep import run_grab_sweep
+
+        runner = run_grab_sweep
+    elif name == "discovery":
+        from ..services.discovery import run_discovery
+
+        runner = run_discovery
+    elif name == "rescan":
+        from ..services.rescan import run_rescan
+
+        runner = run_rescan
+    elif name == "backup":
+        from ..services.backup import run_backup
+
+        runner = run_backup
+    elif name == "library_audit":
+        from ..services.library_audit import run_library_audit
+
+        runner = run_library_audit
+    elif name == "digest":
+        from ..services.digest import flush
+
+        runner = flush
+    elif name == "dat_fetcher":
+        from ..services.dat_fetcher import run_dat_fetcher
+
+        runner = run_dat_fetcher
+    elif name == "import_lists":
+        from ..import_lists import run_import_lists
+
+        runner = run_import_lists
+    else:
+        raise HTTPException(status_code=404, detail=f"Unknown loop: {name}")
+
+    import time
+
+    started = time.time()
+    try:
+        summary = runner()
+        run = loop_status.record_run(
+            name,
+            started_at=started,
+            ok=True,
+            message=_summarise(name, summary),
+            detail=summary,
+        )
+    except Exception as e:
+        run = loop_status.record_run(name, started_at=started, ok=False, message=str(e))
+
+    return LoopRunOut(
+        started_at=run.started_at,
+        finished_at=run.finished_at,
+        ok=run.ok,
+        message=run.message,
+        detail=run.detail,
+    )
+
+
+# ---------- wizard ----------
+
+
+class WizardPreset(BaseModel):
+    id: str
+    name: str
+    description: str
+    template: str
+
+
+class LibraryDirOut(BaseModel):
+    path: str | None = None
+    exists: bool = False
+    writable: bool = False
+    source: str = "none"
+
+
+class WizardState(BaseModel):
+    completed: bool
+    completed_at: str | None = None
+    library: LibraryDirOut | None = None
+
+
+class WizardComplete(BaseModel):
+    profile_id: str | None = None
+    library_root: str | None = None
+
+
+@router.get("/wizard/presets", response_model=list[WizardPreset])
+def wizard_presets() -> list[WizardPreset]:
+    return [
+        WizardPreset(id=p.id, name=p.name, description=p.description, template=p.template)
+        for p in wizard.PROFILES
+    ]
+
+
+@router.get("/wizard/state", response_model=WizardState)
+def wizard_state() -> WizardState:
+    return WizardState(**wizard.completion_state())
+
+
+@router.post("/wizard/complete", response_model=WizardState)
+def wizard_complete(payload: WizardComplete) -> WizardState:
+    if payload.profile_id:
+        profile = wizard.get_profile(payload.profile_id)
+        if profile is not None and profile.template:
+            runtime_config.set_value("library.template", profile.template)
+    library = None
+    if payload.library_root:
+        runtime_config.set_value("library.root", payload.library_root)
+        from ..services import library_dir
+
+        library = LibraryDirOut(**library_dir.save_from_wizard(payload.library_root))
+    state = wizard.mark_complete()
+    return WizardState(**state, library=library)
+
+
+@router.get("/library-dir", response_model=LibraryDirOut)
+def library_dir_status() -> LibraryDirOut:
+    """The library folder in use, where it came from (ARCADARR_LIBRARY_DIR
+    or the setup wizard), and whether Arcadarr can write to it."""
+    from ..services import library_dir
+
+    return LibraryDirOut(**library_dir.status())
+
+
+@router.post("/wizard/reset", response_model=WizardState)
+def wizard_reset() -> WizardState:
+    return WizardState(**wizard.mark_incomplete())
+
+
+def _summarise(name: str, summary: dict) -> str:
+    if name == "queue_watcher":
+        return f"matched {summary.get('matched', 0)}, imported {summary.get('imported', 0)}"
+    if name == "grab_sweep":
+        return f"grabbed {summary.get('grabbed', 0)} of {summary.get('considered', 0)}"
+    if name == "discovery":
+        return f"{summary.get('discoveries', 0)} new across {summary.get('platforms', 0)} platforms"
+    if name == "rescan":
+        return f"refreshed {summary.get('refreshed', 0)} of {summary.get('considered', 0)}"
+    if name == "backup":
+        return f"saved {summary.get('size_bytes', 0)} bytes"
+    if name == "library_audit":
+        return f"checked {summary.get('checked', 0)} · {summary.get('missing', 0)} missing"
+    if name == "digest":
+        return f"flushed {summary.get('count', 0)}"
+    if name == "dat_fetcher":
+        return f"fetched {summary.get('fetched', 0)} of {summary.get('considered', 0)}"
+    if name == "import_lists":
+        return f"added {summary.get('added', 0)} from {summary.get('lists', 0)} lists"
+    return ""
+
+
+@router.get("/audit/issues")
+def list_audit_issues() -> dict:
+    from ..services.library_audit import list_open_issues
+
+    return {"issues": list_open_issues()}
+
+
+@router.post("/audit/auto-fix")
+def trigger_audit_auto_fix(dry_run: bool = True) -> dict:
+    """Apply best-effort fixes for current audit issues.
+
+    Default ``dry_run=True`` reports what *would* be done without
+    touching the database. Pass ``dry_run=false`` to actually apply.
+    """
+    from ..services.library_audit import auto_fix
+
+    return auto_fix(dry_run=dry_run)
+
+
+# ---------- version ----------
+#
+# Operators ask "what's actually running on this box?" all the time
+# during incident response. Expose it: package version (written once,
+# in arcadarr/__init__.py), Python version, server start time, hostname.
+
+import platform as _stdlib_platform  # noqa: E402
+import socket as _socket  # noqa: E402
+import sys as _sys  # noqa: E402
+from datetime import UTC as _UTC  # noqa: E402
+from datetime import datetime as _dt  # noqa: E402
+
+_STARTED_AT = _dt.now(_UTC).isoformat(timespec="seconds")
+
+
+def _package_version() -> str:
+    """The version written in ``arcadarr/__init__.py``."""
+    from .. import __version__
+
+    return __version__
+
+
+class VersionOut(BaseModel):
+    version: str
+    python_version: str
+    platform: str
+    hostname: str
+    started_at: str
+
+
+@router.get("/version", response_model=VersionOut)
+def get_version() -> VersionOut:
+    return VersionOut(
+        version=_package_version(),
+        python_version=_sys.version.split()[0],
+        platform=f"{_stdlib_platform.system()} {_stdlib_platform.machine()}",
+        hostname=_socket.gethostname(),
+        started_at=_STARTED_AT,
+    )

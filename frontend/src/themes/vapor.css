@@ -1,0 +1,46 @@
+/* Vapor — synthwave pink-to-cyan, sunset gradient backdrop */
+html[data-theme='vapor'] {
+  --color-bg: #080016;
+  --color-surface: #16002e;
+  --color-surface-2: #1f0044;
+  --color-ink: #fdf2ff;
+  --color-ink-dim: #c0a0d0;
+  --color-accent: #ff6ec7;
+  --color-accent-2: #00e5ff;
+  --color-line: rgba(255, 110, 199, 0.24);
+
+  --font-display: 'Orbitron', system-ui, sans-serif;
+  --font-body: 'Rajdhani', system-ui, sans-serif;
+  --font-mono: 'Share Tech Mono', ui-monospace, monospace;
+
+  --bg-image:
+    radial-gradient(ellipse at top, rgba(255, 110, 199, 0.32), transparent 60%),
+    radial-gradient(ellipse at bottom, rgba(0, 229, 255, 0.22), transparent 60%),
+    linear-gradient(180deg, #080016 0%, #1a0033 50%, #080016 100%);
+  --bg-overlay:
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0,
+      transparent 3px,
+      rgba(255, 110, 199, 0.04) 3px,
+      rgba(255, 110, 199, 0.04) 4px
+    );
+  --topbar-strip: linear-gradient(90deg, #ff6ec7 0%, #b04ce5 50%, #00e5ff 100%);
+}
+
+html[data-theme='vapor'] .font-display {
+  letter-spacing: 0.10em;
+  background: linear-gradient(90deg, #ff6ec7, #00e5ff);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  text-shadow: 0 0 18px rgba(255, 110, 199, 0.35);
+}
+
+html[data-theme='vapor'] .sidebar-link { color: var(--color-ink-dim); }
+html[data-theme='vapor'] .sidebar-link:hover { color: var(--color-accent-2); }
+html[data-theme='vapor'] .sidebar-active {
+  color: var(--color-accent);
+  background: linear-gradient(90deg, rgba(255, 110, 199, 0.18), transparent);
+  border-left: 2px solid var(--color-accent);
+}

@@ -1,0 +1,6 @@
+# Shell scripts must keep Unix line endings on every checkout (Windows
+# included), or bash refuses to run them.
+*.sh text eol=lf
+
+# Generated; compared byte-for-byte by tests/test_openapi_public.py.
+docs/openapi.json text eol=lf

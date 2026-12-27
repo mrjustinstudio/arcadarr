@@ -1,0 +1,42 @@
+/* Atari — 2600 wood-and-orange. The 5px wood-grain strip referencing the
+   2600's woodgrain fascia runs across the top of the content area via
+   --topbar-strip. */
+html[data-theme='atari'] {
+  --color-bg: #1a1208;
+  --color-surface: #221810;
+  --color-surface-2: #2c1f15;
+  --color-ink: #f4ead8;
+  --color-ink-dim: #b39370;
+  --color-accent: #e06820;
+  --color-accent-2: #c9a85e;
+  --color-line: rgba(224, 104, 32, 0.22);
+
+  --font-display: 'Orbitron', system-ui, sans-serif;
+  --font-body: 'Rajdhani', system-ui, sans-serif;
+  --font-mono: 'Share Tech Mono', ui-monospace, monospace;
+
+  --bg-overlay: none;
+  --topbar-strip: repeating-linear-gradient(
+    90deg,
+    #5a3618 0px,
+    #6b4220 6px,
+    #8b5a2a 12px,
+    #6b4220 18px,
+    #5a3618 24px
+  );
+}
+
+html[data-theme='atari'] .font-display {
+  letter-spacing: 0.06em;
+  color: var(--color-accent);
+}
+
+html[data-theme='atari'] .topbar-strip { height: 5px; }
+
+html[data-theme='atari'] .sidebar-link { color: var(--color-ink-dim); }
+html[data-theme='atari'] .sidebar-link:hover { color: var(--color-ink); }
+html[data-theme='atari'] .sidebar-active {
+  color: var(--color-accent);
+  background: rgba(224, 104, 32, 0.10);
+  border-left: 2px solid var(--color-accent);
+}

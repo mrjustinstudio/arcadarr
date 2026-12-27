@@ -1,0 +1,103 @@
+image:
+  repository: ghcr.io/mrjustinstudio/arcadarr
+  tag: ""             # defaults to .Chart.appVersion
+  pullPolicy: IfNotPresent
+
+replicaCount: 1
+revisionHistoryLimit: 3
+
+# Container env -- ARCADARR_DATA_DIR is the single canonical knob.
+env:
+  ARCADARR_DATA_DIR: /data
+  ARCADARR_LIBRARY_DIR: /library
+  # The image starts as root only to hand /data to PUID:PGID, then runs
+  # as that user. PUID "0" keeps it running as root.
+  PUID: "1000"
+  PGID: "1000"
+  TZ: UTC
+
+# extraEnv: free-form list of additional env entries (name + value).
+extraEnv: []
+
+service:
+  type: ClusterIP
+  port: 6502
+  annotations: {}
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: arcadarr.local
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+
+# Persistent storage for the SQLite DB, dat files, indexers, covers, backups.
+persistence:
+  data:
+    enabled: true
+    existingClaim: ""
+    storageClass: ""
+    accessModes:
+      - ReadWriteOnce
+    size: 5Gi
+    annotations: {}
+  library:
+    # Mount your ROM library here. Many users point this at an NFS / SMB
+    # PVC that other *arr apps also read.
+    enabled: false
+    existingClaim: ""
+    storageClass: ""
+    accessModes:
+      - ReadWriteOnce
+    size: 100Gi
+    mountPath: /library
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: 1000m
+    memory: 1Gi
+
+# The entrypoint needs root for a moment (to hand /data to PUID:PGID),
+# then drops to PUID:PGID itself. To start as that user from the first
+# instruction instead, set runAsUser/runAsGroup here and make sure the
+# data volume already belongs to them.
+securityContext:
+  runAsNonRoot: false
+  runAsUser: 0
+
+podSecurityContext: {}
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+probes:
+  liveness:
+    enabled: true
+    httpGet:
+      path: /api/system/health
+      port: http
+    initialDelaySeconds: 30
+    periodSeconds: 30
+  readiness:
+    enabled: true
+    httpGet:
+      path: /api/system/health
+      port: http
+    initialDelaySeconds: 5
+    periodSeconds: 10
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+extraVolumes: []
+extraVolumeMounts: []

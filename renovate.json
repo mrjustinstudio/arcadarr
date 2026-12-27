@@ -1,0 +1,32 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    ":pinAllExceptPeerDependencies",
+    "helpers:pinGitHubActionDigests"
+  ],
+  "schedule": ["before 4am on monday"],
+  "labels": ["dependencies"],
+  "packageRules": [
+    {
+      "description": "Group GitHub Actions bumps so they land as a single PR.",
+      "matchManagers": ["github-actions"],
+      "groupName": "github-actions",
+      "schedule": ["before 4am on monday"]
+    },
+    {
+      "description": "Pin Python deps strictly so Docker builds reproduce.",
+      "matchManagers": ["pip_requirements", "pip_setup", "pep621"],
+      "rangeStrategy": "pin"
+    },
+    {
+      "description": "Auto-merge minor + patch bumps after CI is green.",
+      "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
+      "automerge": false
+    }
+  ],
+  "vulnerabilityAlerts": {
+    "labels": ["security"],
+    "automerge": false
+  }
+}

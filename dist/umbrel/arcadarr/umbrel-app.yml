@@ -1,0 +1,26 @@
+manifestVersion: 1
+id: arcadarr
+category: media
+name: Arcadarr
+version: "0.11.0"
+tagline: ROM library manager for retro games
+description: >-
+  *arr-style ROM library manager. Monitors wanted titles, sources ROMs from
+  configured indexers, verifies downloads against No-Intro and Redump hash
+  databases, organizes files into a configurable folder structure, and
+  surfaces everything through a polished web UI.
+developer: Arcadarr contributors
+website: https://github.com/mrjustinstudio/arcadarr
+dependencies: []
+repo: https://github.com/mrjustinstudio/arcadarr
+support: https://github.com/mrjustinstudio/arcadarr/issues
+port: 6502
+gallery: []
+path: ""
+defaultUsername: ""
+defaultPassword: ""
+torOnly: false
+releaseNotes: >-
+  Initial release.
+submitter: Arcadarr contributors
+submission: https://github.com/getumbrel/umbrel-apps/pull/0

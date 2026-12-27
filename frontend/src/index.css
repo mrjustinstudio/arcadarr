@@ -1,0 +1,349 @@
+@import 'tailwindcss';
+
+/* Tailwind 4 with Tailwind 3's look. The fonts were in tailwind.config.js;
+ * display, body and mono are also the themes' own variables (below and in
+ * themes/), which win at run time. Text sizes keep Tailwind 3's fixed line
+ * heights (Tailwind 4's are ratios that nested smaller text inherits), and
+ * <code>/<pre> keep Tailwind 3's fixed monospace font in every theme. */
+@theme {
+  --font-display: 'Orbitron', system-ui, sans-serif;
+  --font-body: 'Rajdhani', system-ui, sans-serif;
+  --font-mono: 'Share Tech Mono', ui-monospace, monospace;
+  --font-plex: 'IBM Plex Mono', ui-monospace, monospace;
+  --font-arcade: 'Press Start 2P', system-ui, sans-serif;
+  --default-mono-font-family: 'Share Tech Mono', ui-monospace, monospace;
+  --default-ring-color: rgb(59 130 246 / 0.5);
+  --color-black: #000;
+
+  --text-xs--line-height: 1rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base--line-height: 1.5rem;
+  --text-lg--line-height: 1.75rem;
+  --text-xl--line-height: 1.75rem;
+  --text-2xl--line-height: 2rem;
+  --text-3xl--line-height: 2.25rem;
+  --text-4xl--line-height: 2.5rem;
+}
+
+/* Tailwind 3's defaults that Tailwind 4 changed: light grey borders and
+ * hint text, the pointing hand on buttons, and the browser's own
+ * "Choose file" button (Tailwind 4 strips it to bare text). */
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop {
+    border-color: #e5e7eb;
+  }
+
+  ::file-selector-button {
+    padding: revert;
+    border: revert;
+    background-color: revert;
+    color: revert;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    opacity: 1;
+    color: #9ca3af;
+  }
+
+  button:not(:disabled),
+  [role='button']:not(:disabled) {
+    cursor: pointer;
+  }
+
+  /* Phones: a quick double tap doesn't zoom the page. Pinch-zoom still
+   * works. `manipulation` allows panning and pinch-zoom but not
+   * double-tap-zoom; set on every element because a scrolling area stops
+   * the page's own value from reaching what's inside it. Anything that
+   * needs its own touch handling overrides this with a class. */
+  * {
+    touch-action: manipulation;
+  }
+}
+
+/* Tailwind 3's space-y (a gap above every child but the first) and
+ * divide-y (a line above every row but the first). Tailwind 4 puts them
+ * below every child but the last, which moves inline first children. */
+@layer utilities {
+  :where(.space-y-1, .space-y-2, .space-y-3, .space-y-4, .space-y-6) > * {
+    margin-block-end: 0;
+  }
+  .space-y-1 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.25rem; margin-bottom: 0; }
+  .space-y-2 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.5rem; margin-bottom: 0; }
+  .space-y-3 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.75rem; margin-bottom: 0; }
+  .space-y-4 > :not([hidden]) ~ :not([hidden]) { margin-top: 1rem; margin-bottom: 0; }
+  .space-y-6 > :not([hidden]) ~ :not([hidden]) { margin-top: 1.5rem; margin-bottom: 0; }
+
+  :where(.divide-y > :not(:last-child)) {
+    border-bottom-width: 0;
+  }
+  .divide-y > :not([hidden]) ~ :not([hidden]) {
+    border-top-width: 1px;
+    border-bottom-width: 0;
+  }
+}
+
+/* The app's own rules sit in the utilities layer, after Tailwind's, so
+ * they meet its classes the way they did in Tailwind 3: the more specific
+ * rule wins, and on a tie the later one (these). Outside a layer they'd
+ * beat every class. */
+@layer utilities {
+
+/* iOS zooms in when a text box under 16px gets focus; keep them at
+ * 16px on phones so tapping into one doesn't jump the page. */
+@media (max-width: 767px) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  textarea,
+  select {
+    font-size: 16px;
+  }
+}
+
+/* ---------- Theme tokens ----------
+   Each theme overrides these CSS variables on `html[data-theme="..."]`.
+   Layout & spacing live in Tailwind utilities; colors and typography
+   come from the active theme.
+*/
+:root {
+  --color-bg: #0c0c1a;
+  --color-surface: #14142a;
+  --color-surface-2: #1c1c36;
+  --color-ink: #f4f4ff;
+  --color-ink-dim: #a8a8c8;
+  --color-accent: #ff00aa;
+  --color-accent-2: #00ffcc;
+  --color-line: rgba(255, 255, 255, 0.08);
+
+  --font-display: 'Orbitron', system-ui, sans-serif;
+  --font-body: 'Rajdhani', system-ui, sans-serif;
+  --font-mono: 'Share Tech Mono', ui-monospace, monospace;
+  --font-logo: var(--font-display);
+
+  --bg-image: none;
+  --bg-overlay: none;
+  --topbar-strip: none;
+}
+
+html, body, #root {
+  height: 100%;
+}
+
+body {
+  font-family: var(--font-body);
+  background: var(--color-bg);
+  background-image: var(--bg-image);
+  color: var(--color-ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: var(--bg-overlay);
+  z-index: 0;
+}
+
+.font-display { font-family: var(--font-display); }
+.font-logo { font-family: var(--font-logo); }
+.font-body { font-family: var(--font-body); }
+.font-mono { font-family: var(--font-mono); }
+
+.surface {
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+}
+.surface-2 {
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-line);
+}
+
+.accent { color: var(--color-accent); }
+.accent-2 { color: var(--color-accent-2); }
+
+.divider { border-color: var(--color-line); }
+
+/* Theme-specific overrides hook here */
+.topbar-strip {
+  height: 5px;
+  background: var(--topbar-strip);
+}
+
+/* ---------- a11y ---------- */
+
+/* A focus ring that's actually visible against every theme. We scope
+   to focus-visible so mouse users don't see it. */
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+/* The skip-link sits visually-hidden until focused via Tab; it lets
+   keyboard users jump past the sidebar + topbar. */
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 100;
+  padding: 8px 12px;
+  background: var(--color-accent);
+  color: var(--color-bg);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.skip-link:focus {
+  left: 8px;
+  top: 8px;
+}
+
+/* Honor reduced-motion at the global level. Per-component animations
+   are minimal already; this still helps with hover transitions. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ---------- mobile polish ---------- */
+
+/* Phones and touch screens: buttons, menus and text boxes are at least
+   44 px, the smallest size that's easy to tap. */
+@media (max-width: 767px), (pointer: coarse) {
+  button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  select,
+  textarea,
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='hidden']) {
+    min-height: 44px;
+  }
+  /* Checkboxes in table rows can't grow to 44 px without breaking the
+     rows; 24 px is far easier to hit than the browser's 13 px. */
+  input[type='checkbox'],
+  input[type='radio'] {
+    width: 1.5rem;
+    height: 1.5rem;
+  }
+  /* A checkbox with no words beside it is wrapped in label.tap-area:
+     a 44 px tap area whose negative margin keeps the layout as it was. */
+  .tap-area {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    margin: -10px;
+    cursor: pointer;
+  }
+}
+
+/* The Systems panel (components/SystemsMenu.jsx): the whole screen on a
+   phone, a wide panel under its button from 768 px. --at-top and --at-left
+   say where the button is. */
+.systems-panel {
+  position: absolute;
+  inset: 0;
+}
+@media (min-width: 768px) {
+  .systems-panel {
+    inset: var(--at-top, 4.5rem) auto auto var(--at-left, 1rem);
+    width: min(72rem, calc(100vw - var(--at-left, 1rem) - 1rem));
+    max-height: calc(100vh - var(--at-top, 4.5rem) - 1rem);
+    border: 1px solid var(--color-line);
+    border-radius: 0.5rem;
+  }
+}
+/* As many columns as fit, filled from the top; a maker stays in one. */
+.systems-columns {
+  columns: 13.5rem;
+  column-gap: 0.75rem;
+}
+.system-row {
+  border: 1px solid transparent;
+}
+.system-row__dim {
+  color: var(--color-ink-dim);
+}
+.system-row:hover,
+.system-row:focus-visible,
+.system-row--enter {
+  background: var(--color-surface-2);
+}
+.system-row--enter {
+  border-color: var(--color-line);
+}
+/* The chosen one: a tick, a border and a tint, so colour isn't the only sign. */
+.system-row[aria-current] {
+  background: color-mix(in srgb, var(--color-accent) 18%, var(--color-bg));
+  border-color: var(--color-accent);
+}
+.system-row[aria-current] .system-row__dim {
+  color: inherit;
+}
+
+@media (max-width: 480px) {
+  /* Phones get ~25% less padding around the page. */
+  main {
+    padding: 0.75rem !important;
+  }
+}
+
+/* The phone menu (components/NavDrawer.jsx) slides in over a fading
+   backdrop; reduced motion turns both off (above). */
+@keyframes nav-drawer-in {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(0); }
+}
+@keyframes nav-backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.nav-drawer { animation: nav-drawer-in 200ms ease-out; }
+.nav-backdrop { animation: nav-backdrop-in 200ms ease-out; }
+
+/* ---------- density modes ---------- */
+
+/* Density scales via root font-size. Tailwind's spacing scale is
+   rem-based, so every padding / margin / gap class follows. The
+   defaults here keep "comfortable" identical to today's UI. */
+html { font-size: 16px; }
+html[data-density="compact"]    { font-size: 14px; }
+html[data-density="comfortable"] { font-size: 16px; }
+html[data-density="spacious"]   { font-size: 18px; }
+
+} /* @layer utilities */
+
+/* The cover of a game without box art (CoverPlaceholder). Sizes follow the
+   cover's own width, from the drawer's 96 px to a big card. */
+.cover-blank { container-type: inline-size; text-align: left; }
+.cover-blank__spine { position: absolute; inset: 0 auto 0 0; width: 4%; min-width: 3px; opacity: 0.75; }
+.cover-blank__text {
+  position: absolute; inset: 0; padding: 8% 7% 8% 11%;
+  display: flex; flex-direction: column; gap: 5%;
+}
+.cover-blank__system {
+  font-family: var(--font-mono); font-size: clamp(8px, 5.6cqw, 13px); line-height: 1.25;
+  letter-spacing: 0.04em; text-transform: uppercase; color: var(--color-ink-dim);
+}
+.cover-blank__title {
+  line-height: 1.18; overflow-wrap: anywhere; overflow: hidden;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6;
+}
+/* A screenshot standing in for the box art: the whole picture, never cropped
+   or stretched. A tall one gets black beside it. */
+.cover-blank__shot {
+  position: absolute; inset: auto 0 0 auto; width: 96%; height: auto; max-height: 62%;
+  object-fit: contain; background: #000;
+}

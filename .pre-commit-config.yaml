@@ -1,0 +1,47 @@
+# pre-commit config for Arcadarr.
+#
+# Install once with:
+#   pip install pre-commit
+#   pre-commit install
+#
+# Hooks then run on `git commit`. Skip a single commit with --no-verify
+# only when you've already validated by hand — most of the time the
+# hooks save you from the chronic-failure cycle CI used to catch (and
+# eventually missed for ~20 commits).
+#
+# Run all hooks across the repo manually with:
+#   pre-commit run --all-files
+
+repos:
+  # Standard whitespace / file hygiene.
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+        # Don't tweak Markdown — trailing 2 spaces is the line-break
+        # syntax. Same for tabular text.
+        exclude: \.(md|markdown)$
+      - id: end-of-file-fixer
+        exclude: ^docs/images/
+      - id: check-merge-conflict
+      - id: check-yaml
+        # Helm templates use Go template syntax inside YAML files
+        # ({{- if ... -}}), which the YAML parser correctly rejects.
+        # Skip the helm chart and any other template-heavy YAMLs.
+        exclude: ^dist/helm/
+      - id: check-json
+      - id: check-toml
+      - id: check-added-large-files
+        args: ["--maxkb=2048"]
+
+  # Backend Python — same lint + format gates as CI's `ruff check` and
+  # `ruff format --check`. Pin to the same major version as the dev
+  # toolchain so local pre-commit runs and CI agree.
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.7
+    hooks:
+      - id: ruff
+        args: [--fix]
+        files: ^backend/arcadarr/
+      - id: ruff-format
+        files: ^backend/arcadarr/

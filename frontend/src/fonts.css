@@ -1,0 +1,43 @@
+/* Reading font (Settings → Appearance; fonts.js). :root[data-font] outranks
+   the themes' html[data-theme] rules, so the choice wins in every theme.
+   "arcade" has no rule here: each theme keeps its own fonts. The ARCADARR
+   wordmark (.font-logo) keeps the theme's display font in every choice. */
+
+/* Standard, the default: the device's own font, the stack Tailwind gives
+   Bindarr and Requestarr (Segoe UI on Windows, San Francisco on Apple), for
+   headings and the small labels too, so Arcadarr reads like them. Code and
+   file paths in <code> stay monospaced. */
+:root[data-font='system'] {
+  --font-body: ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
+    'Segoe UI Symbol', 'Noto Color Emoji';
+  --font-mono: var(--font-body);
+}
+
+:root[data-font='system'] .font-display {
+  font-family: var(--font-body);
+}
+
+:root[data-font='system'] :is(code, kbd, pre, samp) {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono',
+    'Courier New', monospace;
+}
+
+:root[data-font='easy'] {
+  --font-body: 'Atkinson Hyperlegible', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+}
+
+:root[data-font='clean'] {
+  --font-body: 'Inter', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+}
+
+:root[data-font='classic'] {
+  --font-body: 'IBM Plex Sans', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+}
+
+:root[data-font='lexend'] {
+  --font-body: 'Lexend', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+}

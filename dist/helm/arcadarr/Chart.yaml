@@ -1,0 +1,20 @@
+apiVersion: v2
+name: arcadarr
+description: An *arr-style ROM library manager for retro games.
+type: application
+version: 0.11.0
+appVersion: "0.11.0"
+home: https://github.com/mrjustinstudio/arcadarr
+sources:
+  - https://github.com/mrjustinstudio/arcadarr
+maintainers:
+  - name: Arcadarr contributors
+keywords:
+  - retro
+  - games
+  - rom
+  - arr
+  - library-manager
+annotations:
+  artifacthub.io/license: GPL-3.0-or-later
+icon: https://raw.githubusercontent.com/mrjustinstudio/arcadarr/main/frontend/public/favicon.svg

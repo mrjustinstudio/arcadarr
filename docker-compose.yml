@@ -1,0 +1,25 @@
+services:
+  arcadarr:
+    build: .
+    image: arcadarr:dev
+    container_name: arcadarr
+    restart: unless-stopped
+    ports:
+      - "6502:6502"
+    environment:
+      ARCADARR_DATA_DIR: /data
+      ARCADARR_LIBRARY_DIR: /library
+      # The user and group that own ./data and your ROM folder.
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      TZ: ${TZ:-UTC}
+    volumes:
+      - ./data:/data
+      # Point this at your ROM library root.
+      # - /path/to/roms:/library
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:6502/api/system/health').read()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s

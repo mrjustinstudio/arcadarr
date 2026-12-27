@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question / discussion
+    url: https://github.com/mrjustinstudio/arcadarr/discussions
+    about: Ask a question or share a setup tip in Discussions instead of opening an issue.
+  - name: Security report
+    url: https://github.com/mrjustinstudio/arcadarr/security/advisories/new
+    about: Use private vulnerability reporting for security issues — do not file them publicly.
