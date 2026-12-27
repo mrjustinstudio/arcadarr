@@ -15,6 +15,13 @@ and Cardigann indexers, 11 download clients, 20 notification channels,
 quality profiles, ROM patching, archive handling, encrypted backups, a
 setup wizard, six themes and the RetroCouch API for the Apple TV app.
 
+## [Unreleased]
+
+### Changed
+- Releases: a tag with a hyphen (`v1.0.0-rc1`) is a pre-release. It gets
+  its own image tags but not `:latest`, and its GitHub release is marked
+  pre-release. Every other tag moves `:latest` and is marked Latest.
+
 ## [0.11.0] — 2026-12-27 (beta)
 
 ### Added

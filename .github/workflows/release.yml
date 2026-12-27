@@ -69,14 +69,23 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # A tag with a hyphen (v1.0.0-rc1) is a pre-release: it gets its own
+      # image tags but never :latest. Every other tag is a full release and
+      # moves :latest. The GitHub release follows the same rule below.
       - name: Create multi-arch manifest
         run: |
+          image="ghcr.io/${{ github.repository }}"
+          latest=()
+          case "${GITHUB_REF_NAME}" in
+            *-*) echo "Pre-release ${GITHUB_REF_NAME}: :latest stays where it is." ;;
+            *)   latest=(--tag "${image}:latest") ;;
+          esac
           docker buildx imagetools create \
-            --tag ghcr.io/${{ github.repository }}:${{ github.ref_name }} \
-            --tag "ghcr.io/${{ github.repository }}:${GITHUB_REF_NAME#v}" \
-            --tag ghcr.io/${{ github.repository }}:latest \
-            ghcr.io/${{ github.repository }}:${{ github.ref_name }}-amd64 \
-            ghcr.io/${{ github.repository }}:${{ github.ref_name }}-arm64
+            --tag "${image}:${GITHUB_REF_NAME}" \
+            --tag "${image}:${GITHUB_REF_NAME#v}" \
+            "${latest[@]}" \
+            "${image}:${GITHUB_REF_NAME}-amd64" \
+            "${image}:${GITHUB_REF_NAME}-arm64"
 
   # ---------- Python sdist + PyPI (optional) ----------
   sdist:
@@ -129,6 +138,8 @@ jobs:
           bash scripts/release-notes.sh > .release-notes/body.md
       - uses: softprops/action-gh-release@v3
         with:
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          make_latest: ${{ !contains(github.ref_name, '-') }}
           files: backend/dist/*
           body_path: .release-notes/body.md
       - name: Publish to PyPI
@@ -238,6 +249,8 @@ jobs:
           keep_files: true
       - uses: softprops/action-gh-release@v3
         with:
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          make_latest: ${{ !contains(github.ref_name, '-') }}
           files: .helm-release/*.tgz
 
   # ---------- Distribution manifests (Umbrel / CasaOS / Unraid) ----------
@@ -271,6 +284,8 @@ jobs:
           cp dist/unraid/arcadarr.xml ".manifest-release/arcadarr-unraid-${tag}.xml"
       - uses: softprops/action-gh-release@v3
         with:
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          make_latest: ${{ !contains(github.ref_name, '-') }}
           files: .manifest-release/*
 
   # ---------- Anonymous post-release verification ----------

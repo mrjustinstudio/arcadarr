@@ -252,3 +252,23 @@ def test_public_tree_keeps_executable_bits(tmp_path):
     want = executables("-C", str(REPO_ROOT), "ls-tree", "-r", "HEAD") - {".public-exclude"}
     assert want, "the private repo has executable scripts"
     assert executables("-C", str(out), "ls-tree", "-r", "HEAD") == want
+
+
+def test_prerelease_tags_never_become_latest():
+    # v1.0.0-rc1 is a pre-release: no :latest image, a GitHub release marked
+    # pre-release. Anything without a hyphen is a full release marked Latest.
+    text = (WORKFLOWS_DIR / "release.yml").read_text()
+    workflow = yaml.safe_load(text)
+    releases = [
+        step
+        for job in workflow["jobs"].values()
+        for step in job.get("steps", [])
+        if str(step.get("uses", "")).startswith("softprops/action-gh-release")
+    ]
+    assert len(releases) == 3
+    for step in releases:
+        assert step["with"]["prerelease"] == "${{ contains(github.ref_name, '-') }}"
+        assert step["with"]["make_latest"] == "${{ !contains(github.ref_name, '-') }}"
+    run = " ".join(str(s.get("run", "")) for s in workflow["jobs"]["manifest"]["steps"])
+    assert ":latest" in run
+    assert "*-*)" in run  # the hyphen case leaves :latest out
