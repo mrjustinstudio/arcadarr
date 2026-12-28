@@ -20,7 +20,9 @@ setup wizard, six themes and the RetroCouch API for the Apple TV app.
 ### Changed
 - Releases: a tag with a hyphen (`v1.0.0-rc1`) is a pre-release. It gets
   its own image tags but not `:latest`, and its GitHub release is marked
-  pre-release. Every other tag moves `:latest` and is marked Latest.
+  pre-release, and it leaves the Homebrew formula and the Helm chart index
+  alone. Every other tag moves `:latest`, the formula and the index, and is
+  marked Latest.
 
 ## [0.11.0] — 2026-12-27 (beta)
 

@@ -272,3 +272,22 @@ def test_prerelease_tags_never_become_latest():
     run = " ".join(str(s.get("run", "")) for s in workflow["jobs"]["manifest"]["steps"])
     assert ":latest" in run
     assert "*-*)" in run  # the hyphen case leaves :latest out
+
+
+def test_prerelease_tags_leave_homebrew_and_helm_alone():
+    # A pre-release must not move the Homebrew formula or the Helm chart
+    # index, the same as :latest. The helm job itself still runs (verify and
+    # smoke-install need it); only its gh-pages publish is skipped.
+    workflow = yaml.safe_load((WORKFLOWS_DIR / "release.yml").read_text())
+    jobs = workflow["jobs"]
+    rule = "${{ !contains(github.ref_name, '-') }}"
+    assert jobs["homebrew"]["if"] == rule
+    assert "if" not in jobs["helm"]
+    pages = [
+        s
+        for s in jobs["helm"]["steps"]
+        if str(s.get("uses", "")).startswith("peaceiris/actions-gh-pages")
+    ]
+    assert len(pages) == 1 and pages[0]["if"] == rule
+    script = (REPO_ROOT / "scripts" / "verify-release.sh").read_text()
+    assert "is a pre-release" in script  # verify skips the formula check

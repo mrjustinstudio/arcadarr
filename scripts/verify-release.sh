@@ -245,7 +245,11 @@ for a in data.get('assets',[]):
   [ "$formula_sha" = "$sdist_sha" ]
 }
 # The tap is optional: release.yml skips it without HOMEBREW_TAP_DEPLOY_KEY,
-# so only check it when the tap repo exists.
+# so only check it when the tap repo exists. A pre-release (hyphenated tag)
+# never moves the formula, so there is nothing to compare.
+case "$TAG" in
+  *-*) printf '  -  Homebrew formula: skipped (%s is a pre-release)\n' "$TAG" ;;
+  *)
 if auth_curl "https://api.github.com/repos/${OWNER}/homebrew-${REPO}" >/dev/null 2>&1; then
   probe "Homebrew formula sha256 == sdist" \
         "The homebrew-tap-sync job in release.yml needs to bump and commit the formula." \
@@ -253,6 +257,8 @@ if auth_curl "https://api.github.com/repos/${OWNER}/homebrew-${REPO}" >/dev/null
 else
   printf '  -  Homebrew formula: skipped (no %s/homebrew-%s repo)\n' "$OWNER" "$REPO"
 fi
+    ;;
+esac
 
 # ---------- Summary ----------
 

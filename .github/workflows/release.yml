@@ -161,6 +161,8 @@ jobs:
   # dependencies. It refuses to publish a formula with a placeholder left.
   homebrew:
     needs: sdist
+    # A pre-release (hyphenated tag) never moves the formula.
+    if: ${{ !contains(github.ref_name, '-') }}
     runs-on: macos-latest
     env:
       DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
@@ -241,7 +243,10 @@ jobs:
             helm repo index . --url "https://${GITHUB_REPOSITORY%%/*}.github.io/${GITHUB_REPOSITORY##*/}" \
               --merge existing-index.yaml || helm repo index . --url "https://${GITHUB_REPOSITORY%%/*}.github.io/${GITHUB_REPOSITORY##*/}"
           )
+      # A pre-release (hyphenated tag) never enters the chart index. The job
+      # still runs so the chart lands on the release and verify can follow.
       - uses: peaceiris/actions-gh-pages@v4
+        if: ${{ !contains(github.ref_name, '-') }}
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: .helm-release
