@@ -34,6 +34,8 @@ def test_no_inline_styles_or_scripts_and_kept_apart_from_other_sites(client):
     assert res.headers["Cross-Origin-Embedder-Policy"] == "require-corp"
     # Pictures only from here: outside covers come through /api/covers.
     assert "img-src 'self' data: blob:;" in csp and "https:" not in csp and "http:" not in csp
+    # No source a whole scheme wide (ZAP 10055): the WebSocket is this site's own.
+    assert "connect-src 'self';" in csp and "ws:" not in csp and "wss:" not in csp
     assert res.headers["Cross-Origin-Resource-Policy"] == "same-origin"
     policy = res.headers["Permissions-Policy"]
     for off in ("camera=()", "microphone=()", "geolocation=()", "payment=()", "usb=()"):

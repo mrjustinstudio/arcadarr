@@ -21,10 +21,12 @@ Each module is self-contained so it can be copied to a sibling app.
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Protocol
 
 import httpx
 
+from .. import outside_json
 from ..words import tr
 
 # Guard rails for what one list may hand us.
@@ -80,11 +82,12 @@ def get_json(client: httpx.Client, url: str, **kwargs) -> Any:
                     )
                 chunks.append(chunk)
     except httpx.HTTPError as e:
-        raise ImportListError(tr("Could not reach {url}: {e}", url=url, e=e)) from e
-    try:
-        import json
+        from ..services import reach
 
-        return json.loads(b"".join(chunks))
+        logging.getLogger(__name__).warning("Import list %s: %s", url, e)
+        raise ImportListError(tr("Could not reach {url}: {why}", url=url, why=reach.why(e))) from e
+    try:
+        return outside_json.loads(b"".join(chunks))
     except ValueError as e:
         raise ImportListError(tr("The list isn't valid JSON")) from e
 

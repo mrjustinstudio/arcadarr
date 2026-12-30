@@ -575,6 +575,14 @@ def create_app() -> FastAPI:
             status_code=422,
         )
 
+    # FastAPI's own 422 repeats the input it turned down, which couldn't always
+    # be written (a 500): see _plain_errors.
+    from fastapi.exceptions import RequestValidationError
+
+    @app.exception_handler(RequestValidationError)
+    async def _odd_input(request, exc):
+        return _TooBigResponse({"detail": _plain_errors(exc.errors())}, status_code=422)
+
     _mark_the_api_description(app, AUTH_OPEN_EXACT, AUTH_OPEN_PREFIXES)
 
     # Outermost, so every route above works under the URL base.
@@ -582,6 +590,30 @@ def create_app() -> FastAPI:
     if url_base_module.ACTIVE:
         app.add_middleware(url_base_module.UrlBaseMiddleware, base=url_base_module.ACTIVE)
     return app
+
+
+# At most this many in one 422: a list of a million wrong items is one mistake.
+MAX_ERRORS = 50
+
+
+def _plain_errors(errors) -> list[dict]:
+    """Each error's loc, msg and type, and nothing else (after Requestarr's).
+
+    FastAPI's own 422 also repeats the input it turned down, and its ctx.
+    That couldn't always be written, so it was a 500 on every route that
+    takes a body: bytes that aren't text (sent as anything but JSON), NaN,
+    Infinity and 1e999 (JSON has neither), and input nested deep enough that
+    writing it passes Python's recursion limit. It also sent typed passwords
+    back. No page or other app reads input or ctx, and the API description
+    has both as optional."""
+    plain = []
+    for error in errors[:MAX_ERRORS]:
+        loc = [
+            part if isinstance(part, int | str) and not isinstance(part, bool) else str(part)
+            for part in error.get("loc", ())
+        ]
+        plain.append({"type": str(error.get("type", "")), "loc": loc, "msg": str(error.get("msg", ""))})
+    return plain
 
 
 # What the open health endpoint shows a caller who isn't signed in: the
@@ -614,8 +646,11 @@ def _health_payload() -> dict:
 
             runtime_config.set_value("_health_ping", "1")
             db_ok = True
-    except Exception as exc:  # pragma: no cover — exercised in degraded-state tests
-        db_error = str(exc)
+    except Exception:  # pragma: no cover — exercised in degraded-state tests
+        # The exception's own text can hold SQL and file paths: it goes to
+        # the log, and the answer says only what failed.
+        logging.getLogger("arcadarr").exception("Health check: the database couldn't be written to")
+        db_error = "The database couldn't be written to. The log has the details."
 
     target = settings.library_dir or settings.data_dir
     disk_ok = True

@@ -15,7 +15,7 @@ from typing import Any
 
 import httpx
 
-from .. import runtime_config
+from .. import outside_json, runtime_config
 from ..words import tr
 from .base import GameCandidate
 
@@ -65,7 +65,7 @@ class TheGamesDBProvider:
         with httpx.Client(timeout=self._timeout) as h:
             res = h.get(f"{API_ROOT}{path}", params=params)
             res.raise_for_status()
-            return res.json()
+            return outside_json.of(res)
 
     # ---------- public API ----------
 

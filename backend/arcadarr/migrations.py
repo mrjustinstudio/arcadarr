@@ -35,7 +35,19 @@ import logging
 from collections.abc import Callable
 from datetime import UTC, datetime
 
-from sqlalchemy import Column, Connection, Engine, Integer, MetaData, String, Table, func, select, text
+from sqlalchemy import (
+    Column,
+    Connection,
+    Engine,
+    Integer,
+    MetaData,
+    String,
+    Table,
+    func,
+    inspect,
+    select,
+    text,
+)
 
 _meta = MetaData()
 schema_migrations = Table(
@@ -45,6 +57,24 @@ schema_migrations = Table(
     Column("name", String(200), nullable=False),
     Column("applied_at", String(40), nullable=False),
 )
+
+
+def _columns(conn: Connection, table: str) -> set[str]:
+    """The live table's column names, on SQLite and Postgres alike (PRAGMA
+    table_info is SQLite's only)."""
+    return {c["name"] for c in inspect(conn).get_columns(table)}
+
+
+def _after_own_id(conn: Connection, table: str) -> None:
+    """After an INSERT with its own id: Postgres's id counter doesn't move for
+    it, so the next row would get that id again. Move the counter past it.
+    (table is one of this file's own table names, never typed.)"""
+    if conn.dialect.name == "postgresql":
+        conn.execute(
+            # (table is a constant in this file: nothing typed reaches it)
+            # nosemgrep: python.sqlalchemy.security.audit.avoid-sqlalchemy-text.avoid-sqlalchemy-text
+            text(f"SELECT setval(pg_get_serial_sequence('{table}', 'id'), (SELECT MAX(id) FROM {table}))")
+        )
 
 
 def _baseline(conn: Connection) -> None:
@@ -61,9 +91,12 @@ def _library_folders(conn: Connection) -> None:
         conn.execute(
             text(
                 "INSERT INTO library_folders (id, name, path, read_only, created_at) "
-                "VALUES (1, 'Main', NULL, 0, CURRENT_TIMESTAMP)"
-            )
+                "VALUES (1, 'Main', NULL, :no, CURRENT_TIMESTAMP)"
+            ),
+            # A bound False, not 0: Postgres's boolean won't take a number.
+            {"no": False},
         )
+        _after_own_id(conn, "library_folders")
 
 
 def _folder_empty_confirmed(conn: Connection) -> None:
@@ -71,16 +104,14 @@ def _folder_empty_confirmed(conn: Connection) -> None:
     is empty. The column is added by the create/add-column pass before this
     runs; the number makes the upgrade take its backup first. Nothing to
     move."""
-    cols = {r[1] for r in conn.execute(text("PRAGMA table_info(library_folders)"))}
-    if "empty_confirmed" not in cols:
+    if "empty_confirmed" not in _columns(conn, "library_folders"):
         conn.execute(text("ALTER TABLE library_folders ADD COLUMN empty_confirmed BOOLEAN"))
 
 
 def _user_language(conn: Connection) -> None:
     """users.language: the language each person reads Arcadarr in (empty
     follows the browser). Nothing to move."""
-    cols = {r[1] for r in conn.execute(text("PRAGMA table_info(users)"))}
-    if "language" not in cols:
+    if "language" not in _columns(conn, "users"):
         conn.execute(text("ALTER TABLE users ADD COLUMN language VARCHAR(16)"))
 
 
@@ -104,6 +135,7 @@ def _users(conn: Connection) -> None:
         ),
         {"h": hashed},
     )
+    _after_own_id(conn, "users")
 
 
 MIGRATIONS: list[tuple[int, str, Callable[[Connection], None]]] = [

@@ -28,7 +28,7 @@ from datetime import UTC, datetime
 
 import httpx
 
-from .. import __version__, runtime_config
+from .. import __version__, outside_json, runtime_config
 
 log = logging.getLogger(__name__)
 
@@ -107,7 +107,7 @@ def check_now(client: httpx.Client | None = None) -> dict:
             _store("", "")
             return state()
         res.raise_for_status()
-        data = res.json()
+        data = outside_json.of(res)
         tag = str(data.get("tag_name") or "")
         if data.get("prerelease") or data.get("draft") or "-" in tag or _parse(tag) is None:
             return state()
@@ -152,7 +152,7 @@ def _stored_releases() -> list[dict]:
     if not raw:
         return []
     try:
-        data = json.loads(raw)
+        data = outside_json.loads(raw)
     except (TypeError, ValueError):
         return []
     return data if isinstance(data, list) else []
@@ -216,7 +216,7 @@ def releases(client: httpx.Client | None = None, *, force: bool = False) -> dict
             items: list = []
         else:
             res.raise_for_status()
-            items = res.json()
+            items = outside_json.of(res)
             if not isinstance(items, list):
                 raise ValueError("not a list")
         cleaned = [r for r in (_clean_release(i) for i in items if isinstance(i, dict)) if r]

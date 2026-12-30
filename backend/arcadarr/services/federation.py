@@ -32,14 +32,14 @@ failures (network error, checksum mismatch) write nothing to disk.
 from __future__ import annotations
 
 import hashlib
-import json
+import logging
 import re
 import time
 from dataclasses import dataclass
 
 import httpx
 
-from .. import runtime_config
+from .. import outside_json, runtime_config
 from ..config import settings
 from ..words import tr
 
@@ -53,6 +53,11 @@ LAST_FETCH_KEY = "federation.last_fetched_at"
 class FederationError(RuntimeError):
     """Raised when the registry cannot be fetched, parsed, or installed
     from. The message is user-safe."""
+
+
+class NoRegistry(FederationError):
+    """No registry address is set: a setting to fill in, not a registry
+    that failed to answer."""
 
 
 @dataclass
@@ -106,14 +111,18 @@ def _http_get(url: str, *, timeout: float = 10.0) -> bytes:
             res.raise_for_status()
             return res.content
     except httpx.HTTPError as e:
-        raise FederationError(tr("Could not reach {url}: {e}", url=url, e=e)) from e
+        from . import reach
+
+        logging.getLogger(__name__).warning("Indexer registry %s: %s", url, e)
+        raise FederationError(tr("Could not reach {url}: {why}", url=url, why=reach.why(e))) from e
 
 
 def _parse_entries(blob: bytes) -> list[RegistryEntry]:
     try:
-        data = json.loads(blob.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as e:
-        raise FederationError(tr("Registry is not valid JSON: {e}", e=e)) from e
+        data = outside_json.loads(blob.decode("utf-8"))
+    except ValueError as e:  # bad UTF-8, bad JSON, or nested too deep
+        logging.getLogger(__name__).warning("Indexer registry isn't readable: %s", e)
+        raise FederationError(tr("Registry is not valid JSON")) from e
     if not isinstance(data, dict) or "indexers" not in data:
         raise FederationError(tr("Registry is missing top-level 'indexers' array."))
 
@@ -147,7 +156,7 @@ def fetch_registry(*, refresh: bool = False) -> list[RegistryEntry]:
     indexers dir for a file named ``<id>.yml``."""
     url = get_registry_url().strip()
     if not url:
-        raise FederationError(tr("No registry address set. Enter one in Settings > Indexers."))
+        raise NoRegistry(tr("No registry address set. Enter one in Settings > Indexers."))
     blob = _http_get(url)
     runtime_config.set_value(LAST_FETCH_KEY, int(time.time()))
     entries = _parse_entries(blob)

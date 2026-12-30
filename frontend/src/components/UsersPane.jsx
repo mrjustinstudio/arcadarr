@@ -59,7 +59,7 @@ function AddForm({ onDone, onCancel }) {
         <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} className={inputClass}
                style={{ color: 'var(--color-ink)' }} placeholder={t('at least 8 characters')} autoComplete="new-password" />
       </Field>
-      <fieldset>
+      <fieldset className="min-w-0">
         <legend className={labelClass} style={{ color: 'var(--color-ink-dim)' }}>{t('Role')}</legend>
         {ROLES.map((r) => (
           <label key={r.id} className="flex items-start gap-2 mt-2 text-sm">

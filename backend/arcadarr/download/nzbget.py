@@ -15,7 +15,7 @@ from typing import Any
 
 import httpx
 
-from .. import runtime_config
+from .. import outside_json, runtime_config
 from ..words import tr
 from .base import DownloadJob
 
@@ -53,7 +53,7 @@ class NZBGetClient:
         with httpx.Client(timeout=self._timeout, auth=auth) as h:
             res = h.post(f"{self.base_url}/jsonrpc", json=body)
             res.raise_for_status()
-            data = res.json() or {}
+            data = outside_json.of(res) or {}
         if data.get("error"):
             err = data["error"]
             msg = err.get("message", err) if isinstance(err, dict) else err

@@ -1,7 +1,9 @@
 """Covers through Arcadarr: the pages show a cover from a metadata site as
 /api/covers?url=..., so the browser only ever loads pictures from Arcadarr
 (the pages' CSP says img-src 'self') and the metadata sites never see who
-looks at which game. Taken from Arcadarr (f9c2b68), with NAT64 added.
+looks at which game. Taken from Bindarr (f9c2b68), with NAT64 added, then
+Requestarr's (451f6d2) gaps closed: IPv4 inside more IPv6 forms, site-local
+IPv6, control characters, and names with accents.
 
 The address is written by someone else (a metadata site, or a person), so
 Arcadarr fetches only what a cover can be:
@@ -10,8 +12,8 @@ Arcadarr fetches only what a cover can be:
    no name or password in it.
 2. From a public address only. The name is looked up once; every address it
    points to must be on the public internet (no home network, no loopback,
-   no link-local, no cloud metadata address, IPv4 inside IPv6 included,
-   NAT64's 64:ff9b::/96 too), and
+   no link-local, no cloud metadata address; IPv4 inside IPv6, 6to4 and
+   NAT64 included, and site-local IPv6), and
    the connection goes to that checked address, so a second lookup can't
    swap it. `allow` names (host, port) pairs that may be private anyway.
 3. Redirects are followed by hand, at most MAX_REDIRECTS, each checked the
@@ -78,7 +80,12 @@ def check_url(url: str) -> tuple[str, str, int, str]:
     if len(url) > 2048:
         raise CoverRefused("too long")
     try:
-        parts = urlsplit(url.strip())
+        url = url.strip()
+        # No control characters: httpx can't send them (a written-out %01 is
+        # fine, it's sent as it is).
+        if any(ch < " " or ch == "\x7f" for ch in url):
+            raise ValueError("a control character")
+        parts = urlsplit(url)
         port = parts.port
     except ValueError as e:
         raise CoverRefused("not a web address") from e
@@ -91,27 +98,45 @@ def check_url(url: str) -> tuple[str, str, int, str]:
     if port not in PORTS[scheme]:
         raise CoverRefused("not a usual web port")
     path = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
-    return scheme, parts.hostname.lower().rstrip("."), port, path
+    return scheme, _ascii_host(parts.hostname.lower().rstrip(".")), port, path
 
 
-_NAT64 = ipaddress.ip_network("64:ff9b::/96")
+# IPv6 addresses that carry an IPv4 address in their last 32 bits, which
+# Python counts as public: NAT64's well-known prefix (RFC 6052; a NAT64
+# gateway connects 64:ff9b::7f00:1 to 127.0.0.1), the old IPv4-compatible
+# form (::a.b.c.d) and IPv4-translated (::ffff:0:a.b.c.d, RFC 2765). The
+# address inside is what's checked.
+IPV4_INSIDE = [ipaddress.ip_network(n) for n in ("64:ff9b::/96", "::/96", "::ffff:0:0:0/96")]
+# Site-local (fec0::/10): withdrawn, but a network may still use it inside.
+SITE_LOCAL = ipaddress.ip_network("fec0::/10")
 
 
-def _nat64(ip: ipaddress.IPv6Address) -> ipaddress.IPv4Address | None:
-    """The IPv4 address inside a NAT64 one (64:ff9b::/96, RFC 6052). Python
-    calls 64:ff9b::7f00:1 global, but a NAT64 gateway connects it to
-    127.0.0.1, so it is judged by the address it wraps."""
-    if ip in _NAT64:
-        return ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
-    return None
+def _ascii_host(host: str) -> str:
+    """`host` as the Host header and TLS need it: a name with letters beyond
+    ASCII (bücher.example) in its ASCII form (xn--bcher-kva.example), by the
+    same rules as httpx and browsers (IDNA 2008). Refused if it can't be one."""
+    try:
+        ipaddress.ip_address(host)
+        return host
+    except ValueError:
+        pass
+    try:
+        ascii_host = httpx.URL(f"http://{host}/").raw_host.decode("ascii")
+    except (httpx.InvalidURL, UnicodeError) as e:
+        raise CoverRefused("not a web address") from e
+    if len(ascii_host) > 253 or not all(0 < len(label) <= 63 for label in ascii_host.split(".")):
+        raise CoverRefused("not a web address")
+    return ascii_host
 
 
 def _is_public(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     if isinstance(ip, ipaddress.IPv6Address):
-        inner = ip.ipv4_mapped or ip.sixtofour or _nat64(ip)
+        inner = ip.ipv4_mapped or ip.sixtofour
+        if inner is None and any(ip in n for n in IPV4_INSIDE):
+            inner = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
         if inner is not None:
             return _is_public(inner)
-        if ip.teredo:
+        if ip.teredo or ip in SITE_LOCAL:
             return False
     return ip.is_global and not ip.is_multicast
 
@@ -214,7 +239,8 @@ async def _fetch(url: str, allow) -> tuple[str, bytes]:
         for _ in range(MAX_REDIRECTS + 1):
             try:
                 r = await _get_once(client, current, allow)
-            except httpx.HTTPError as e:
+            except (httpx.HTTPError, httpx.InvalidURL) as e:
+                # InvalidURL isn't an HTTPError: an address httpx can't write.
                 raise CoverUnavailable("no answer") from e
             try:
                 if r.status_code in (301, 302, 303, 307, 308) and r.headers.get("location"):

@@ -58,6 +58,8 @@ def clear_cache() -> None:
 def hash_file(path: Path) -> tuple[str, str]:
     """Return ``(sha1_hex, crc32_hex)`` for a file. Streams in 1 MB chunks
     so big ISOs don't blow memory."""
+    # (No-Intro/Redump dats list SHA-1; verification has to match it, it protects nothing)
+    # nosemgrep: python.lang.security.insecure-hash-algorithms.insecure-hash-algorithm-sha1
     sha = hashlib.sha1(usedforsecurity=False)
     crc = 0
     with open(path, "rb") as fh:

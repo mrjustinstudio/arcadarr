@@ -50,4 +50,7 @@ def download_log_file(name: str) -> FileResponse:
     p = logbuffer.file_path(name)
     if p is None:
         raise HTTPException(status_code=404, detail=tr("No such log file"))
+    # (p is from logbuffer.file_path, which takes only arcadarr.log[.N] in the
+    # log folder. Admin only.)
+    # codeql[py/path-injection]
     return FileResponse(p, media_type="text/plain; charset=utf-8", filename=name)

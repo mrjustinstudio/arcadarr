@@ -21,6 +21,7 @@ import json
 import sys
 from collections.abc import Callable
 
+from . import outside_json
 from .config import settings
 from .db import SessionLocal, init_db
 
@@ -171,7 +172,7 @@ def cmd_add(args) -> int:
         if res.status_code >= 300:
             print(f"Add failed: HTTP {res.status_code} {res.text}", file=sys.stderr)
             return 1
-        body = res.json()
+        body = outside_json.of(res)
         print(f"Added: id={body['id']} title={body['title']}")
     return 0
 
@@ -399,6 +400,9 @@ def _pg_seq_reset_sql(table_name: str):
 
     # pg_get_serial_sequence returns the canonical sequence name even
     # when the operator's schema search-path is non-default.
+    # (table_name is only ever a table of Arcadarr's own models, from
+    # Base.metadata.sorted_tables in cmd_migrate_db; nothing typed reaches it)
+    # nosemgrep: python.sqlalchemy.security.audit.avoid-sqlalchemy-text.avoid-sqlalchemy-text
     return text(
         f"""
         SELECT setval(

@@ -10,7 +10,7 @@ from typing import Any
 
 import httpx
 
-from .. import runtime_config
+from .. import outside_json, runtime_config
 from ..words import tr
 from .base import event_title, render_default_text, test_send
 
@@ -45,7 +45,7 @@ class SimplepushChannel:
         with httpx.Client(timeout=self._timeout) as h:
             res = h.post(API, json=body)
             res.raise_for_status()
-            data = res.json() if res.content else {}
+            data = outside_json.of(res) if res.content else {}
         if data.get("status") not in (None, "OK"):
             raise httpx.HTTPError(tr("Simplepush: {value}", value=data.get("message", data.get("status"))))
         return True

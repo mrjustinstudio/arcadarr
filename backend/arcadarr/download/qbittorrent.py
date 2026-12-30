@@ -15,7 +15,7 @@ from typing import Any
 
 import httpx
 
-from .. import runtime_config
+from .. import outside_json, runtime_config
 from ..words import tr
 from .base import DownloadJob
 from .torrentfile import looks_like_torrent, torrent_info_hash
@@ -196,11 +196,11 @@ class QBittorrentClient:
         if not info_hash:
             return False
         res = self._request("GET", "/api/v2/torrents/info", params={"hashes": info_hash})
-        return bool(res.json())
+        return bool(outside_json.of(res))
 
     def list(self) -> list[DownloadJob]:
         res = self._request("GET", "/api/v2/torrents/info", params={"category": "arcadarr"})
-        rows = res.json() or []
+        rows = outside_json.of(res) or []
         return [_to_job(r) for r in rows]
 
     def remove(self, info_hash: str, *, delete_files: bool = False) -> None:

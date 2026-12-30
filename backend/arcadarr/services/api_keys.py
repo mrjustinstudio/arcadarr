@@ -19,6 +19,11 @@ KEY_BYTES = 20
 
 
 def _hash(key: str) -> str:
+    # An API key, never a password: a stored one is 20 random bytes from
+    # secrets.token_hex (create_key), and what a caller sends in X-Api-Key is
+    # only looked up by it. A random key can't be guessed, so a fast hash is
+    # right; passwords use PBKDF2 (users.py).
+    # codeql[py/weak-sensitive-data-hashing]
     return hashlib.sha256(key.encode("utf-8")).hexdigest()
 
 

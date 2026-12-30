@@ -21,7 +21,7 @@ from typing import Any
 
 import httpx
 
-from .. import runtime_config
+from .. import outside_json, runtime_config
 from ..words import tr
 from .base import DownloadJob
 
@@ -102,7 +102,7 @@ class DownloadStationClient:
             else:
                 res = h.get(url, params=params)
             res.raise_for_status()
-            return res.json() or {}
+            return outside_json.of(res) or {}
 
     def _login(self) -> str:
         data = self._http(

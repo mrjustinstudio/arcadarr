@@ -13,7 +13,7 @@ from typing import Any
 
 import httpx
 
-from .. import runtime_config
+from .. import outside_json, runtime_config
 from ..words import tr
 
 URL_KEY = "indexers.prowlarr.url"
@@ -57,7 +57,7 @@ class ProwlarrIndexer:
                 params=params or {},
             )
             res.raise_for_status()
-            return res.json()
+            return outside_json.of(res)
 
     def test_connection(self) -> tuple[bool, str]:
         try:

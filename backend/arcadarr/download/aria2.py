@@ -23,7 +23,7 @@ from typing import Any
 
 import httpx
 
-from .. import runtime_config
+from .. import outside_json, runtime_config
 from ..words import tr
 from .base import DownloadJob
 from .qbittorrent import _info_hash_from_magnet, fetch_torrent
@@ -86,7 +86,7 @@ class Aria2Client:
         body = {"jsonrpc": "2.0", "id": "arcadarr", "method": method, "params": args}
         with httpx.Client(timeout=self._timeout) as h:
             res = h.post(self.url, json=body)
-            data = res.json() if res.content else {}
+            data = outside_json.of(res) if res.content else {}
             if data.get("error"):
                 raise httpx.HTTPError(f"aria2 error: {data['error'].get('message')}")
             res.raise_for_status()

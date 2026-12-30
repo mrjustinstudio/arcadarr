@@ -252,6 +252,8 @@ def _read_archive_rom(path: Path, rom_exts: set[str]) -> tuple[str, bytes]:
 
 
 def _hash_file(path: Path) -> str:
+    # (No-Intro/Redump dats name ROMs by SHA-1; this matches them, it protects nothing)
+    # nosemgrep: python.lang.security.insecure-hash-algorithms.insecure-hash-algorithm-sha1
     h = hashlib.sha1(usedforsecurity=False)
     with path.open("rb") as fh:
         for chunk in iter(lambda: fh.read(1024 * 1024), b""):
@@ -296,6 +298,8 @@ def _rom_info(s: Session, edition: Edition, platform: Platform, *, want_bytes: b
         return RomInfo(path, row.member, row.name, row.size, row.sha1), None
     if is_archive:
         name, data = _read_archive_rom(path, _rom_exts(platform))
+        # (the dats' SHA-1 of the ROM inside an archive, to match them; not for security)
+        # nosemgrep: python.lang.security.insecure-hash-algorithms.insecure-hash-algorithm-sha1
         info = RomInfo(path, name, name, len(data), hashlib.sha1(data, usedforsecurity=False).hexdigest())
     else:
         data = None
@@ -846,6 +850,8 @@ def _write_save(pid: int, gid: int, kind: str, slot: int, data: bytes, shot: byt
             row = CouchSave(profile_id=pid, game_id=gid, kind=kind, slot=slot)
             s.add(row)
         row.size = len(data)
+        # (a save's change check the TV compares (not a secret, not a password))
+        # nosemgrep: python.lang.security.insecure-hash-algorithms.insecure-hash-algorithm-sha1
         row.sha1 = hashlib.sha1(data, usedforsecurity=False).hexdigest()
         row.has_screenshot = shot is not None
         row.updated_at = _utcnow()
@@ -855,6 +861,8 @@ def _write_save(pid: int, gid: int, kind: str, slot: int, data: bytes, shot: byt
             s.rollback()
             row = _find_save(s, pid, gid, kind, slot)
             row.size = len(data)
+            # (a save's change check the TV compares (not a secret, not a password))
+            # nosemgrep: python.lang.security.insecure-hash-algorithms.insecure-hash-algorithm-sha1
             row.sha1 = hashlib.sha1(data, usedforsecurity=False).hexdigest()
             row.has_screenshot = shot is not None
             row.updated_at = _utcnow()

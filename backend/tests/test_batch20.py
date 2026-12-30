@@ -360,6 +360,43 @@ def test_apply_patch_endpoint(client, tmp_path, sample_game, session):
     assert Path(body["output_path"]).read_bytes() == b"BAAAAAAA"
 
 
+def test_apply_patch_writes_only_a_plain_name_beside_the_rom(client, tmp_path, sample_game, session):
+    """The patched file's name is typed: a folder in it, or the ROM's own
+    name, is refused, so nothing is written outside the ROM's folder and the
+    original is never replaced."""
+    from arcadarr.models import Edition, VerificationStatus
+
+    rom_dir = tmp_path / "roms"
+    rom_dir.mkdir()
+    rom_path = rom_dir / "rom.sfc"
+    rom_path.write_bytes(b"AAAAAAAA")
+    e = Edition(
+        game_id=sample_game.id,
+        file_path=str(rom_path),
+        file_size=8,
+        region="USA",
+        verification_status=VerificationStatus.UNVERIFIED,
+        quality_score=50,
+    )
+    session.add(e)
+    session.commit()
+    session.refresh(e)
+    r = client.post(
+        f"/api/games/{sample_game.id}/companions?kind=patch",
+        files={"file": ("hack.ips", io.BytesIO(_make_ips([(0, b"B")])), "application/octet-stream")},
+    )
+    cid = r.json()["id"]
+    outside = tmp_path / "outside.sfc"
+    for name in ("../outside.sfc", str(outside), "sub/x.sfc", "..\\outside.sfc", "rom.sfc", "..", "a\0b"):
+        r = client.post(f"/api/editions/{e.id}/apply-patch", json={"companion_id": cid, "output_name": name})
+        assert r.status_code == 400, (name, r.status_code, r.text)
+    assert not outside.exists()
+    assert rom_path.read_bytes() == b"AAAAAAAA"
+    r = client.post(f"/api/editions/{e.id}/apply-patch", json={"companion_id": cid, "output_name": "Hack: v2.sfc"})
+    assert r.status_code == 200, r.text
+    assert Path(r.json()["output_path"]).parent == rom_dir
+
+
 def test_apply_patch_rejects_non_patch_companion(client, sample_game, session):
     from arcadarr.models import Edition, VerificationStatus
 

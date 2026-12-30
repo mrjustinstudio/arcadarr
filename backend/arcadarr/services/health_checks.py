@@ -25,7 +25,7 @@ import threading
 import time
 from pathlib import Path
 
-from .. import runtime_config
+from .. import outside_json, runtime_config
 from ..config import settings
 from ..words import keep, tr, tr_n
 
@@ -450,7 +450,7 @@ def notify_new_failures(checks: list[dict]) -> list[str]:
     last notified. Returns the ids notified."""
     failing = {c["id"]: c for c in checks if c["status"] == "fail"}
     try:
-        before = set(json.loads(runtime_config.get_with_fallback(NOTIFIED_KEY, None) or "[]"))
+        before = set(outside_json.loads(runtime_config.get_with_fallback(NOTIFIED_KEY, None) or "[]"))
     except (TypeError, ValueError):
         before = set()
     new = [cid for cid in failing if cid not in before]

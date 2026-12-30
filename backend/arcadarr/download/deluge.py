@@ -13,7 +13,7 @@ from typing import Any
 
 import httpx
 
-from .. import runtime_config
+from .. import outside_json, runtime_config
 from ..words import tr
 from .base import DownloadJob
 
@@ -74,7 +74,7 @@ class DelugeClient:
             headers={"Content-Type": "application/json"},
         )
         res.raise_for_status()
-        data = res.json() or {}
+        data = outside_json.of(res) or {}
         if data.get("error"):
             raise httpx.HTTPError(f"Deluge RPC error: {data['error']}")
         return data.get("result")

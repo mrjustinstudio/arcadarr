@@ -124,6 +124,24 @@ def test_broken_existing_file_is_left_alone(session, sample_platform, isolated_d
     assert target.read_text(encoding="utf-8") == "<gameList><game>"
 
 
+def test_an_existing_file_with_a_doctype_is_left_alone(session, sample_platform, isolated_data_dir):
+    """Someone else may have written gamelist.xml (EmulationStation, a
+    scraper): it's checked as an import is, so an entity bomb isn't read."""
+    library = isolated_data_dir / "library"
+    _add(session, sample_platform, "Chrono Trigger", "Chrono Trigger.sfc", library=library)
+    target = library / SNES_FOLDER / "gamelist.xml"
+    bomb = (
+        '<?xml version="1.0"?><!DOCTYPE g [<!ENTITY a "aaaaaaaaaa">'
+        '<!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;">]><gameList><game><name>&b;</name></game></gameList>'
+    )
+    target.write_text(bomb, encoding="utf-8")
+
+    result = gamelist.write_platform(session, sample_platform)
+
+    assert result["ok"] is False and "left alone" in result["error"]
+    assert target.read_text(encoding="utf-8") == bomb
+
+
 def test_games_outside_the_rom_folder_are_left_out(session, sample_platform, isolated_data_dir, tmp_path):
     library = isolated_data_dir / "library"
     _add(session, sample_platform, "Chrono Trigger", "Chrono Trigger.sfc", library=library)

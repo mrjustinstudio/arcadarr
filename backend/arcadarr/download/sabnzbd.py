@@ -12,7 +12,7 @@ from typing import Any
 
 import httpx
 
-from .. import runtime_config
+from .. import outside_json, runtime_config
 from ..words import tr
 from .base import DownloadJob
 
@@ -41,7 +41,7 @@ class SABnzbdClient:
         with httpx.Client(timeout=self._timeout) as h:
             res = h.get(f"{self.base_url}/sabnzbd/api", params=params)
             res.raise_for_status()
-            data = res.json() or {}
+            data = outside_json.of(res) or {}
             if isinstance(data, dict) and data.get("status") is False:
                 raise httpx.HTTPError(f"SABnzbd error: {data.get('error')}")
             return data

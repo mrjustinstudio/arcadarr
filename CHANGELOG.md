@@ -27,7 +27,11 @@ setup wizard, six themes and the RetroCouch API for the Apple TV app.
   weekly and by hand) and npm audit plus pip-audit. After the fuzzer and ZAP,
   a check fails the run if the copy went down, or if the admin was signed
   out partway (only a warning after ZAP, whose crawler clicks Sign out), and
-  CodeQL fails when it writes no results at all.
+  CodeQL fails when it writes no results at all. The fuzzer covers every
+  route, admin ones included, apart from those that would end or weaken its
+  own admin, and fails if its sign-in stopped working;
+  `backend/tests/test_odd_input.py` gives every route, those included, odd
+  values for each field and odd bodies, and fails on any 500.
 - **Five languages**: English, Español, Français, Deutsch and Português
   (Brasil). Pick one in the account menu (top right) or on My account; it
   changes the pages at once. Each person's choice is kept on their account,
@@ -414,6 +418,42 @@ setup wizard, six themes and the RetroCouch API for the Apple TV app.
   Released, Size or Quality did nothing. List is now Overview and Table;
   Size and Quality aren't sort choices any more because a game can have
   several files.
+- A request body holding NaN, Infinity or 1e999, or bytes that aren't text
+  sent as anything but JSON, answered 500 on every route that takes one
+  (sign-in included). The 422 answer now keeps only each error's place,
+  message and type, at most 50 of them: it no longer repeats what was
+  typed, so a mistyped sign-in doesn't send the password back either.
+- Covers through Arcadarr also refuse IPv4 addresses carried in the other
+  IPv6 forms, site-local IPv6 and addresses with control characters, and
+  fetch names with accents by their ASCII form (from Requestarr).
+- Patching a ROM wrote the patched file wherever its typed name pointed
+  (`../`, a full path) and could replace the ROM itself. The name is now a
+  plain file name beside the ROM, and never the ROM's own.
+- Writing gamelist.xml read an existing file whole, though EmulationStation
+  or a scraper may have written it. It's now checked like an imported
+  gamelist first: one with a DOCTYPE or entities, or nested too deep, is
+  left alone.
+- Some answers repeated an error's own text, which can hold internal
+  addresses or file paths: the health check's database error, a list or
+  indexer registry that couldn't be reached, and failed gamelist writes
+  and library scans. They now say what failed in words; the details are in
+  the log.
+- Browsing the indexer registry with no registry address set answered 502;
+  it's 409 now (a setting is missing, no registry was asked).
+- On a phone, System and Settings jumped down while loading: the setup and
+  update notices arrived after the page. An admin's page now waits for
+  them (at most 1.5 s).
+- The CSP allowed live-update connections to any host (`ws: wss:`). It's
+  `connect-src 'self'` now: the live updates are this site's own.
+- A very deeply nested JSON answer from another app (RomM, an import list,
+  a download client, an indexer, a metadata site, a TV) was refused only
+  where Python happened to give up on it, and Python 3.15 reads it. Every
+  answer from outside is now read with a nesting limit of its own (64).
+- On a 360 px phone the Import page scrolled sideways: the Move from
+  choices didn't wrap. They wrap now, in every language.
+- The database steps failed on PostgreSQL (a 0 for a yes/no column, an
+  SQLite-only question, ids that the next row would reuse). PostgreSQL
+  still isn't offered: no release ships its driver yet.
 
 ## [0.11.1] — 2026-12-30
 

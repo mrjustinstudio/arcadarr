@@ -8,7 +8,7 @@ to the edition's ROM and writes the result alongside it.
 
 from __future__ import annotations
 
-from pathlib import Path
+from pathlib import Path, PurePath
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -93,7 +93,24 @@ def apply_patch(
     except PatchError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
 
-    out_name = payload.output_name or f"{source.stem} (patched).{source.suffix.lstrip('.')}"
+    out_name = (payload.output_name or "").strip() or f"{source.stem} (patched).{source.suffix.lstrip('.')}"
+    # A plain file name beside the ROM: no folder in it (so nothing lands
+    # outside the ROM's folder), and never the ROM itself.
+    if (
+        out_name in (".", "..")
+        or any(c in out_name for c in "/\\\0")
+        or len(out_name) > 255
+        or out_name == source.name
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail=tr("Name the patched file with a plain file name, not a folder or the ROM's own name."),
+        )
+    if PurePath(out_name).name != out_name or PurePath(out_name).drive:  # "C:x" on Windows
+        raise HTTPException(
+            status_code=400,
+            detail=tr("Name the patched file with a plain file name, not a folder or the ROM's own name."),
+        )
     output_path = source.parent / out_name
 
     try:

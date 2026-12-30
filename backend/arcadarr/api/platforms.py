@@ -119,6 +119,9 @@ def write_gamelists(s: Session = Depends(_session)) -> dict:
     """Write gamelist.xml for every platform that has ROMs, merging into
     any file already there (see services/gamelist for where it goes)."""
     results = gamelist_service.write_all(s)
+    # (an "error" holds only Arcadarr's own words: an UnsafeFile's reason,
+    # never a parser's or the system's text, which go to the log)
+    # codeql[py/stack-trace-exposure]
     return {"written": sum(1 for r in results if r.get("ok")), "results": results}
 
 

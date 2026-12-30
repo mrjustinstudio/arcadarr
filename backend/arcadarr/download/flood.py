@@ -19,7 +19,7 @@ from typing import Any
 
 import httpx
 
-from .. import runtime_config
+from .. import outside_json, runtime_config
 from ..words import tr
 from .base import DownloadJob
 from .qbittorrent import DownloadRefused, _info_hash_from_magnet, fetch_torrent
@@ -87,7 +87,7 @@ class FloodClient:
             self._http = None
             res = self._client().request(method, path, json=json)
         res.raise_for_status()
-        return res.json() if res.content else None
+        return outside_json.of(res) if res.content else None
 
     # ---------- public API ----------
 

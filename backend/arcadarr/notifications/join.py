@@ -10,7 +10,7 @@ from typing import Any
 
 import httpx
 
-from .. import runtime_config
+from .. import outside_json, runtime_config
 from ..words import tr
 from .base import event_title, render_default_text, test_send
 
@@ -49,7 +49,7 @@ class JoinChannel:
         with httpx.Client(timeout=self._timeout) as h:
             res = h.post(API, data=params)
             res.raise_for_status()
-            data = res.json() if res.content else {}
+            data = outside_json.of(res) if res.content else {}
         if data.get("success") is False:
             raise httpx.HTTPError(tr("Join: {value}", value=data.get("errorMessage", "refused")))
         return True

@@ -139,7 +139,7 @@ _NAMES = {
     "download_clients.download_station": "Download Station",
     "notifications.smtp": "Email",
     "security.backup_webhook": "Backup webhook",
-    "import_lists.arcadarr": "Arcadarr import list",
+    "import_lists.arcadarr": "Another Arcadarr",
     "import_lists.custom": "Custom import list",
 }
 

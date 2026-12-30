@@ -192,6 +192,22 @@ def _check_xml(path: Path) -> None:
         p.Parse(b"", True)
 
 
+def check_xml(path: Path) -> None:
+    """Raise UnsafeFile unless ``path`` is safe to hand to ElementTree whole:
+    not over MAX_XML_BYTES, and nothing _check_xml refuses (a DOCTYPE or an
+    entity, deep nesting, too many elements)."""
+    try:
+        size = path.stat().st_size
+    except OSError as e:
+        raise UnsafeFile(tr("Can't read {name}.", name=path.name)) from e
+    if size > MAX_XML_BYTES:
+        raise UnsafeFile(tr("{name} is too big to be a list of games.", name=path.name))
+    try:
+        _check_xml(path)
+    except expat.ExpatError as e:
+        raise ET.ParseError(str(e)) from e
+
+
 def read_entries(path: Path, tags: set[str], fields: set[str]) -> list[ET.Element]:
     """Each ``tags`` element of an XML file, as a small copy holding only its
     ``fields`` children (text cut at MAX_FIELD_CHARS). The file is checked

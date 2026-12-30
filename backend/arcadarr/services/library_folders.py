@@ -433,6 +433,10 @@ def check_new_path(session: Session, path: str, *, folder_id: int | None = None)
     p = Path(raw).expanduser()
     if not p.is_absolute():
         raise FolderError(tr("Use the full path, starting from the top (like /mnt/roms2)."))
+    # (Admin only (POST/PATCH /api/library-folders): the admin adds a library
+    # folder, which can be anywhere on the disk; the checks around it keep it
+    # off the data folder and out of other library folders.)
+    # codeql[py/path-injection]
     if not p.is_dir():
         raise FolderError(tr("{p} isn't a folder Arcadarr can see.", p=p))
     new = _norm(p)

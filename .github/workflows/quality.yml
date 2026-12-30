@@ -147,7 +147,7 @@ jobs:
     name: Odd input to every route (Schemathesis)
     needs: image
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -165,16 +165,42 @@ jobs:
       - name: Start a throwaway copy
         run: bash .github/scripts/start_copy.sh
       - name: Every route, signed in as the admin, must never answer 500
-        # docs/openapi.json holds the public routes; none of them signs out,
-        # restarts or changes the admin's password, so nothing is left out.
+        # The full API description, admin routes included, as the copy serves
+        # it (docs/openapi.json holds only the public routes). Left out:
+        # Restart and Shut down (they stop the copy), and every route that can
+        # end or weaken the run's own admin, so the rest isn't answered with a
+        # quiet 401: signing in (also rate limited) or out, the admin's own
+        # password, resetting a user's password, changing a user (once the run
+        # has made a second admin, it could make the run's own a User), and
+        # restoring a backup (it replaces the database). Removing a user stays
+        # in: no one can remove themselves. tests/test_odd_input.py gives all
+        # of these odd input. If Schemathesis still says sign-in failed, the
+        # job fails: the routes weren't really tried.
         run: |
-          "$RUNNER_TEMP/st/bin/st" run docs/openapi.json \
+          set -o pipefail
+          curl -fsS --header "Cookie: arcadarr_session=$ARCADARR_ADMIN_COOKIE" \
+            "$ARCADARR_URL/openapi.json" -o "$RUNNER_TEMP/openapi-full.json"
+          "$RUNNER_TEMP/st/bin/st" run "$RUNNER_TEMP/openapi-full.json" \
             --url "$ARCADARR_URL" \
             --header "Cookie: arcadarr_session=$ARCADARR_ADMIN_COOKIE" \
             --checks not_a_server_error \
+            --exclude-path /api/system/restart \
+            --exclude-path /api/system/shutdown \
+            --exclude-path /api/security/login \
+            --exclude-path /api/security/logout \
+            --exclude-path /api/security/password \
+            --exclude-path /api/users/me/password \
+            --exclude-path '/api/users/{user_id}/password' \
+            --exclude-name 'PATCH /api/users/{user_id}' \
+            --exclude-path '/api/system/backups/{name}/restore' \
             --max-examples 25 --workers 1 --seed 20261230 \
             --suppress-health-check all \
-            --report junit --report-dir "$RUNNER_TEMP/schemathesis"
+            --report junit --report-dir "$RUNNER_TEMP/schemathesis" \
+            2>&1 | tee "$RUNNER_TEMP/schemathesis.log"
+          if sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/schemathesis.log" | grep -q "Authentication failed"; then
+            echo "::error::Schemathesis says sign-in failed: routes answered only 401/403, so they weren't really tried."
+            exit 1
+          fi
       - name: Still up, and still signed in as the admin
         run: python3 .github/scripts/still_admin.py Schemathesis
       - name: The copy's log

@@ -263,5 +263,8 @@ def file_path(name: str) -> Path | None:
     d = _log_dir
     if d is None or not FILE_NAME_RE.match(name or ""):
         return None
+    # (name has matched FILE_NAME_RE just above (arcadarr.log or arcadarr.log.N),
+    # so it has no folder in it and stays in the log folder. Admin only.)
+    # codeql[py/path-injection]
     p = d / name
     return p if p.is_file() else None

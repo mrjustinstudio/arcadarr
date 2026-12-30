@@ -7,6 +7,7 @@ the path-safety guard.
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
@@ -34,6 +35,10 @@ def _session():
 
 def _safe_resolve(raw: str) -> Path:
     """Refuse paths outside the configured library / data dir."""
+    # (Admin only (POST /api/import/scan). This is the check itself: the path is
+    # resolved (links followed), then must be inside the data folder or a
+    # library folder, or it's refused below.)
+    # codeql[py/path-injection]
     candidate = Path(raw).expanduser().resolve()
     allowed_roots = [settings.data_dir.resolve()]
     with SessionLocal() as s:
@@ -176,11 +181,21 @@ def library_scan_state() -> dict:
         out["available"] = [{"folder": f, "platform": slug} for f, slug in pairs]
         out["unrecognised"] = skipped
         out["scan_root"] = str(root)
-    except (HTTPException, OSError) as e:
+    except HTTPException as e:
         out["available"] = []
         out["unrecognised"] = []
         out["scan_root"] = None
-        out["problem"] = getattr(e, "detail", None) or str(e)
+        # (detail is Arcadarr's own words, from _safe_resolve above)
+        # codeql[py/stack-trace-exposure]
+        out["problem"] = e.detail
+    except OSError as e:
+        logging.getLogger(__name__).warning("Library scan: %s", e)
+        out["available"] = []
+        out["unrecognised"] = []
+        out["scan_root"] = None
+        out["problem"] = tr(
+            "Arcadarr couldn't read the library folder. Check that it's there and Arcadarr may read it."
+        )
     return out
 
 

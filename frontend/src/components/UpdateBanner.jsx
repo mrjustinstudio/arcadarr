@@ -9,11 +9,14 @@ const DISMISSED_KEY = 'arcadarr-update-dismissed';
 // "Arcadarr X is out. What's new · Hide": from the daily release check
 // (services/update_check.py). What's new opens System > Updates. Hidden
 // per version once dismissed, and when the check is off in Settings > About.
-export default function UpdateBanner() {
+export default function UpdateBanner({ data: given } = {}) {
   // The release check is an admin's: a User's page doesn't ask (it would only
-  // get a 403), and nobody asks before the sign-in answer is in.
+  // get a 403), and nobody asks before the sign-in answer is in. App passes
+  // the answer in (it asks before drawing the page); alone, it asks itself.
   const auth = useAuthStatus();
-  const { data } = useFetch(!auth.loading && isAdmin(auth) ? '/api/system/update' : null);
+  const alone = given === undefined;
+  const { data: fetched } = useFetch(alone && !auth.loading && isAdmin(auth) ? '/api/system/update' : null);
+  const data = alone ? fetched : given;
   const [dismissed, setDismissed] = useState(() => {
     try {
       return localStorage.getItem(DISMISSED_KEY);

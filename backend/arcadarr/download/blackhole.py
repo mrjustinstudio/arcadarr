@@ -250,6 +250,8 @@ class UsenetBlackholeClient(_Blackhole):
         if len(body) > MAX_NZB_BYTES or b"<nzb" not in body[:4096].lower():
             raise DownloadRefused("Download was not an .nzb file")
         name = _nzb_name(magnet_or_url, r.headers.get("content-disposition", ""))
+        # (a short name for the download job, not for security)
+        # nosemgrep: python.lang.security.insecure-hash-algorithms.insecure-hash-algorithm-sha1
         job_id = "nzb-" + hashlib.sha1(magnet_or_url.encode("utf-8"), usedforsecurity=False).hexdigest()[:16]
         f = self._write(f"{name}.nzb", body)
         # Usenet programs name the finished folder after the .nzb file.
@@ -265,4 +267,6 @@ def _nzb_name(url: str, disposition: str) -> str:
         q = parse_qs(urlparse(url).query)
         name = (q.get("file") or q.get("title") or [""])[0] or Path(urlparse(url).path).name
     name = re.sub(r"\.nzb$", "", name.strip(), flags=re.I)
+    # (a file name when the .nzb has none, not for security)
+    # nosemgrep: python.lang.security.insecure-hash-algorithms.insecure-hash-algorithm-sha1
     return _safe(name or hashlib.sha1(url.encode("utf-8"), usedforsecurity=False).hexdigest()[:16])

@@ -307,8 +307,13 @@ def apply_patch_file(
     pat = patch_path.read_bytes()
     fmt = detect_format(pat)
     out = apply_patch(src, pat, fmt=fmt)
+    # (Its one caller (api/processing.py apply_patch, admin only) makes
+    # output_path a plain file name beside the ROM: no folder, not the ROM.)
+    # codeql[py/path-injection]
     output_path.write_bytes(out)
 
+    # (checks the patched ROM against the SHA-1 the dat or patch gives; not for security)
+    # nosemgrep: python.lang.security.insecure-hash-algorithms.insecure-hash-algorithm-sha1
     sha1 = hashlib.sha1(out, usedforsecurity=False).hexdigest()
     if expected_sha1 and sha1.lower() != expected_sha1.lower():
         raise PatchError(

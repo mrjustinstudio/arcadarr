@@ -20,7 +20,7 @@ from typing import Any
 
 import httpx
 
-from .. import __version__, runtime_config
+from .. import __version__, outside_json, runtime_config
 from ..words import tr
 from .base import GameCandidate
 
@@ -106,7 +106,7 @@ class ScreenScraperProvider:
         with httpx.Client(timeout=self._timeout) as h:
             res = h.get(f"{API_ROOT}/{endpoint}", params=self._params(params))
             res.raise_for_status()
-            return res.json()
+            return outside_json.of(res)
 
     # ---------- public API ----------
 

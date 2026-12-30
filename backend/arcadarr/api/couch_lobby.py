@@ -39,7 +39,7 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from starlette.websockets import WebSocketDisconnect, WebSocketState
 
-from .. import security
+from .. import outside_json, security
 from ..db import SessionLocal
 from ..models import CouchProfile, _utcnow
 from ..services import couch_devices
@@ -414,7 +414,7 @@ async def _read_hello(ws: WebSocket) -> dict | None:
         return None
     text = msg.get("text")
     try:
-        hello = json.loads(text) if text and len(text) <= MAX_TEXT_BYTES else None
+        hello = outside_json.loads(text) if text and len(text) <= MAX_TEXT_BYTES else None
     except ValueError:
         hello = None
     if (
@@ -489,7 +489,7 @@ async def _relay(lobby: Lobby, role: str, conn: _Conn) -> str:
             return "rate"
         if text is not None:
             try:
-                parsed = json.loads(text)
+                parsed = outside_json.loads(text)
             except ValueError:
                 parsed = None
             if not isinstance(parsed, dict) or not isinstance(parsed.get("type"), str):

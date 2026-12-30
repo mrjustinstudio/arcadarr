@@ -179,14 +179,16 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 # is fine. No inline scripts or styles: React sets styles through the DOM,
 # which a CSP allows, and the start-problem page sends its own CSP.
 # Covers from the metadata sites come through Arcadarr (/api/covers), so
-# pictures load only from here.
+# pictures load only from here. The live updates' WebSocket is this same
+# site (/ws/events), which 'self' covers in today's browsers, so connect-src
+# names no other host (ws: and wss: alone would allow any: ZAP 10055).
 _DEFAULT_CSP = (
     "default-src 'self'; "
     "img-src 'self' data: blob:; "
     "style-src 'self'; "
     "font-src 'self' data:; "
     "script-src 'self'; "
-    "connect-src 'self' ws: wss:; "
+    "connect-src 'self'; "
     "object-src 'none'; "
     "form-action 'self'; "
     "frame-ancestors 'none'; "

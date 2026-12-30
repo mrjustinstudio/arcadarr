@@ -1765,7 +1765,7 @@ function NotificationsPane() {
                 />
               ))}
             </div>
-            <fieldset className="mt-3">
+            <fieldset className="mt-3 min-w-0">
               <legend className="font-mono text-[10px] uppercase tracking-wider mb-1" style={{ color: 'var(--color-ink-dim)' }}>
                 {t('Send on')}
               </legend>

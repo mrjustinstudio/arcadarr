@@ -20,7 +20,6 @@ rating, hidden, difficulty, completion, status, backlog, now playing.
 
 from __future__ import annotations
 
-import json
 import os
 import time
 from datetime import datetime
@@ -29,6 +28,7 @@ from urllib.parse import urlsplit
 import httpx
 from sqlalchemy import select
 
+from ... import outside_json
 from ...db import SessionLocal
 from ...models import Platform
 from ...words import tr
@@ -178,8 +178,8 @@ def _get(client: httpx.Client, url: str, params: dict | None, token: str, deadli
             tr("Arcadarr couldn't reach RomM ({error}).", error=type(e).__name__).replace(token, "…")
         ) from None
     try:
-        return json.loads(bytes(body))
-    except (ValueError, RecursionError):  # RecursionError: very deeply nested JSON
+        return outside_json.loads(bytes(body))
+    except ValueError:  # outside_json refuses very deep nesting as a ValueError
         raise RommError(tr("RomM's answer wasn't readable. Is the address RomM's?")) from None
 
 

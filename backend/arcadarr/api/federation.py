@@ -29,6 +29,9 @@ def update_registry_url(payload: RegistryUrlIn) -> dict:
 def list_indexers() -> dict:
     try:
         entries = svc.fetch_registry()
+    except svc.NoRegistry as e:
+        # Nothing was asked of a registry, so not a 502: a setting is missing.
+        raise HTTPException(status_code=409, detail=str(e)) from e
     except svc.FederationError as e:
         raise HTTPException(status_code=502, detail=str(e)) from e
     return {"indexers": [e.to_dict() for e in entries]}

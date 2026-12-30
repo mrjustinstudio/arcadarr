@@ -276,12 +276,11 @@ function Topbar({ menuOpen, onMenu }) {
   );
 }
 
-function WizardBanner() {
-  // Setup is an admin's: a User can't open /setup, so their pages don't ask
-  // (and don't jump down when the answer comes).
-  const auth = useAuthStatus();
-  const admin = !auth.loading && isAdmin(auth);
-  const { data, refetch } = useFetch(admin ? '/api/system/wizard/state' : null);
+function WizardBanner({ state }) {
+  // Setup is an admin's: a User can't open /setup, so their pages don't ask.
+  // App asks, and draws an admin's page once the answer is in, so the page
+  // doesn't jump down when the banner comes (Lighthouse's layout shift).
+  const { data, refetch } = state;
   const navigate = useNavigate();
   const { pathname } = useLocation();
   // The banner stays mounted while the wizard runs, so look again when the
@@ -335,6 +334,8 @@ function WizardBanner() {
   );
 }
 
+const BANNER_WAIT_MS = 1500;
+
 export default function App() {
   const [activityCount, setActivityCount] = useState(0);
   const [systemCount, setSystemCount] = useState(0);
@@ -358,6 +359,22 @@ export default function App() {
   useEffect(() => {
     document.documentElement.dataset.role = admin ? 'admin' : 'user';
   }, [admin]);
+  // The admin's two banners above every page (setup not done, a new
+  // version). Asked here, and an admin's page waits for both answers (at
+  // most BANNER_WAIT_MS): a banner arriving after the page would push all of
+  // it down, which on a phone was most of Lighthouse's layout-shift score.
+  const signedIn = !auth.loading && (!auth.auth_required || auth.authenticated);
+  const asksBanners = signedIn && admin;
+  const wizardState = useFetch(asksBanners ? '/api/system/wizard/state' : null);
+  const updateState = useFetch(asksBanners ? '/api/system/update' : null);
+  const [bannerWaitOver, setBannerWaitOver] = useState(false);
+  useEffect(() => {
+    if (!asksBanners) return undefined;
+    const timer = setTimeout(() => setBannerWaitOver(true), BANNER_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [asksBanners]);
+  const answered = (s) => s.data != null || s.error != null;
+  const bannersKnown = !asksBanners || bannerWaitOver || (answered(wizardState) && answered(updateState));
 
   // Back/forward or a redirect also closes the phone menu.
   useEffect(() => {
@@ -481,7 +498,7 @@ export default function App() {
   // None of the app until we know you're signed in: its pages would ask for
   // their data first and get 401s. (Signed out, the effect above is already
   // on its way to /login.)
-  if (auth.loading || (auth.auth_required && !auth.authenticated)) {
+  if (auth.loading || (auth.auth_required && !auth.authenticated) || !bannersKnown) {
     return (
       <div className="min-h-screen flex items-center justify-center p-6">
         <div className="w-full max-w-md">
@@ -499,8 +516,8 @@ export default function App() {
       <div className="flex-1 flex flex-col min-w-0 relative" style={{ zIndex: 1 }}>
         <Topbar menuOpen={menuOpen} onMenu={() => setMenuOpen(true)} />
         <ConnectionBanner />
-        <WizardBanner />
-        <UpdateBanner />
+        <WizardBanner state={wizardState} />
+        <UpdateBanner data={updateState.data} />
         <main id="main-content" className="flex-1 min-w-0 p-4 md:p-6" tabIndex={-1}>
           <Routes>
             <Route path="/" element={<Dashboard />} />

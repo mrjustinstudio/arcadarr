@@ -23,7 +23,7 @@ from dataclasses import dataclass
 
 import httpx
 
-from .. import runtime_config
+from .. import outside_json, runtime_config
 from ..words import tr
 
 API_KEY_KEY = "retroachievements.api_key"
@@ -88,7 +88,7 @@ def username_validate() -> RAValidation:
                 ok=False,
                 detail=tr("HTTP {status_code} from RetroAchievements.", status_code=res.status_code),
             )
-        data = res.json()
+        data = outside_json.of(res)
         if isinstance(data, dict) and data.get("Status") and "User" not in data:
             return RAValidation(ok=False, detail=str(data.get("Status")))
         return RAValidation(ok=True, detail=tr("OK"), username=username)
@@ -115,7 +115,7 @@ def game_summary(ra_game_id: int) -> RAGameSummary | None:
             )
         if res.status_code != 200:
             return None
-        data = res.json()
+        data = outside_json.of(res)
     except (httpx.HTTPError, json.JSONDecodeError):
         return None
 

@@ -14,7 +14,7 @@ from typing import Any
 
 import httpx
 
-from .. import runtime_config
+from .. import outside_json, runtime_config
 from ..words import tr
 from .base import GameCandidate
 
@@ -69,7 +69,7 @@ class MobyGamesProvider:
                 headers={"Accept": "application/json"},
             )
             res.raise_for_status()
-            return res.json()
+            return outside_json.of(res)
 
     # ---------- public API ----------
 

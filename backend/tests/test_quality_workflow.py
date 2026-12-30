@@ -130,3 +130,25 @@ def test_each_scan_checks_it_ended_up_and_signed_in():
 def test_codeql_fails_when_it_wrote_no_results():
     script = (SCRIPTS / "codeql_check.py").read_text(encoding="utf-8")
     assert "No CodeQL results" in script and "sys.exit(1)" in script
+
+
+def test_the_scan_reads_the_full_api_and_leaves_out_what_the_odd_input_test_covers():
+    """Schemathesis scans every route the copy serves, admin ones included,
+    but those that could end or weaken its own admin; tests/test_odd_input.py
+    tries exactly those. It fails when Schemathesis says sign-in failed."""
+    from tests.test_odd_input import LEFT_OUT, SCAN_LEAVES_OUT
+
+    flow = yaml.safe_load(TEXT)
+    run = next(
+        step["run"] for step in flow["jobs"]["schemathesis"]["steps"] if "st/bin/st" in step.get("run", "")
+    )
+    assert '"$ARCADARR_URL/openapi.json"' in run and "docs/openapi.json" not in run
+    assert "set -o pipefail" in run and "Authentication failed" in run and "exit 1" in run
+    paths = set(re.findall(r"--exclude-path '?([^'\s]+)'?", run))
+    names = {tuple(n.split(" ", 1)) for n in re.findall(r"--exclude-name '([^']+)'", run)}
+    names = {(m.lower(), p) for m, p in names}
+    for method, path in SCAN_LEAVES_OUT | LEFT_OUT:
+        assert path in paths or (method, path) in names, (method, path)
+    wanted = {p for _, p in SCAN_LEAVES_OUT | LEFT_OUT}
+    assert paths <= wanted, paths - wanted
+    assert names <= SCAN_LEAVES_OUT, names - SCAN_LEAVES_OUT

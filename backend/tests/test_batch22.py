@@ -78,7 +78,8 @@ def test_get_registry_url_default(client):
 
 def test_browsing_without_a_registry_says_so(client):
     r = client.get("/api/federation/indexers")
-    assert r.status_code >= 400
+    # 409, not 502: no registry was asked, a setting is missing.
+    assert r.status_code == 409
     assert "No registry address set" in r.text
 
 

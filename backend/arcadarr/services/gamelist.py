@@ -50,6 +50,7 @@ from ..config import settings
 from ..models import Edition, Game, Platform
 from ..words import tr
 from .lifecycle import busy_work
+from .moving_over import safe_files
 
 log = logging.getLogger(__name__)
 
@@ -259,13 +260,27 @@ def _write_one(s: Session, platform: Platform, rom_dir: Path, target: Path) -> d
         existing = None
         if target.exists():
             try:
+                # Someone else may have written this one (EmulationStation, a
+                # scraper), so it's checked as an import is first.
+                safe_files.check_xml(target)
+                # (checked just above: no DOCTYPE or entity, so no entity
+                # bomb or outside file; size and nesting limited)
+                # nosemgrep: python.lang.security.use-defused-xml-parse.use-defused-xml-parse
                 existing = ET.parse(target).getroot()
-            except ET.ParseError as e:
+            except safe_files.UnsafeFile as e:
                 return {
                     "ok": False,
                     "platform": platform.slug,
                     "path": str(target),
-                    "error": tr("The existing gamelist.xml doesn't parse, so it was left alone ({e})", e=e),
+                    "error": tr("The existing gamelist.xml was left alone: {e}", e=e),
+                }
+            except ET.ParseError as e:
+                log.warning("gamelist %s doesn't parse: %s", target, e)
+                return {
+                    "ok": False,
+                    "platform": platform.slug,
+                    "path": str(target),
+                    "error": tr("The existing gamelist.xml doesn't parse, so it was left alone"),
                 }
             if existing.tag != "gameList":
                 return {
@@ -282,7 +297,15 @@ def _write_one(s: Session, platform: Platform, rom_dir: Path, target: Path) -> d
         os.replace(part, target)
         return {"ok": True, "platform": platform.slug, "path": str(target), "games": len(entries)}
     except OSError as e:
-        return {"ok": False, "platform": platform.slug, "path": str(target), "error": str(e)}
+        log.warning("gamelist %s: %s", target, e)
+        return {
+            "ok": False,
+            "platform": platform.slug,
+            "path": str(target),
+            "error": tr(
+                "Couldn't read or write {path}. Check that Arcadarr may write to that folder.", path=target
+            ),
+        }
 
 
 def write_all(s: Session) -> list[dict]:

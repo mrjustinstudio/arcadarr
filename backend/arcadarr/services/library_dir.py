@@ -144,6 +144,9 @@ def save_from_wizard(raw: str | None) -> dict:
     no folder and the folder exists; otherwise only reported back."""
     if raw and not from_env():
         p = Path(raw).expanduser()
+        # (Admin only (the setup wizard): the admin picks the library folder, which
+        # can be anywhere on the disk. Only checked to be a folder here.)
+        # codeql[py/path-injection]
         if p.is_dir():
             from .. import runtime_config
 

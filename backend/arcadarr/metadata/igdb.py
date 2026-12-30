@@ -21,7 +21,7 @@ from typing import Any
 
 import httpx
 
-from .. import runtime_config
+from .. import outside_json, runtime_config
 from ..words import tr
 from .base import GameCandidate
 
@@ -162,7 +162,7 @@ class IGDBProvider:
                 },
             )
             res.raise_for_status()
-            data = res.json()
+            data = outside_json.of(res)
         return data["access_token"], int(time.time()) + int(data.get("expires_in", 60 * 60 * 24 * 30))
 
     # ---------- HTTP ----------
@@ -192,7 +192,7 @@ class IGDBProvider:
                     content=body,
                 )
             res.raise_for_status()
-            return res.json()
+            return outside_json.of(res)
 
     def every(self, endpoint: str, fields: str, where: str) -> Iterator[list[dict[str, Any]]]:
         """Every row ``where`` finds, a page at a time, by id. Spaced out and

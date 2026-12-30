@@ -88,6 +88,9 @@ async def _start(source: str, wanted, read_from, file: UploadFile | None, folder
         except mo.Busy as e:
             raise _busy(e) from e
     path = Path((folder or "").strip())
+    # (Admin only: the admin names the other app's folder, anywhere on the disk;
+    # it is only read, never written.)
+    # codeql[py/path-injection]
     if not (folder or "").strip() or not path.is_dir():
         raise HTTPException(
             status_code=400,

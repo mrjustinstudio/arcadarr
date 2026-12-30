@@ -58,6 +58,8 @@ def torrent_info_hash(data: bytes) -> str:
     is_pure_v2 = b"6:pieces" not in info and b"12:meta versioni2e" in info
     if is_pure_v2:
         return hashlib.sha256(info).hexdigest()[:40]
+    # (a v1 torrent's info hash is SHA-1 by the BitTorrent spec; clients look it up by that)
+    # nosemgrep: python.lang.security.insecure-hash-algorithms.insecure-hash-algorithm-sha1
     return hashlib.sha1(info, usedforsecurity=False).hexdigest()
 
 

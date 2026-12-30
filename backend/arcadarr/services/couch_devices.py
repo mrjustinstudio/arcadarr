@@ -25,6 +25,10 @@ SEEN_EVERY = timedelta(seconds=60)
 
 
 def hash_key(key: str) -> str:
+    # A TV's device key, never a password: 24 random bytes from
+    # secrets.token_hex (new_key), and what a TV sends is only looked up by
+    # it. A random key can't be guessed, so a fast hash is right.
+    # codeql[py/weak-sensitive-data-hashing]
     return hashlib.sha256(key.encode("utf-8")).hexdigest()
 
 

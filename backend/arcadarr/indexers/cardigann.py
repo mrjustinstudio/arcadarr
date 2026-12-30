@@ -48,6 +48,7 @@ from urllib.parse import quote_plus, urlencode, urljoin
 import httpx
 import yaml
 
+from .. import outside_json
 from ..words import tr
 from .prowlarr import Release
 
@@ -282,7 +283,7 @@ def _execute_search(
         res.raise_for_status()
 
         if response_kind == "json":
-            payload = res.json()
+            payload = outside_json.of(res)
             rows = _json_path(payload, str(rows_selector or "")) or []
             if not isinstance(rows, list):
                 return []

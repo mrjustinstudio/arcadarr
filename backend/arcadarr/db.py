@@ -222,6 +222,9 @@ def _add_missing_columns(engine: Engine) -> None:
                 f"ADD COLUMN {_quote(engine, column.name)} {type_sql}"
             )
             with engine.begin() as conn:
+                # (table, column and type all come from Arcadarr's own models
+                # in Base.metadata, quoted; nothing typed reaches this)
+                # nosemgrep: python.sqlalchemy.security.audit.avoid-sqlalchemy-text.avoid-sqlalchemy-text
                 conn.execute(text(stmt))
 
 

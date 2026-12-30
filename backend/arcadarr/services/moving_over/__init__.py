@@ -114,6 +114,8 @@ def _sha1(path: Path) -> str | None:
     try:
         if path.stat().st_size > HASH_MAX_BYTES:
             return None
+        # (the dats' hash, to match them; not for security)
+        # nosemgrep: python.lang.security.insecure-hash-algorithms.insecure-hash-algorithm-sha1
         h = hashlib.sha1(usedforsecurity=False)  # noqa: S324 - the dats' hash, not for security
         with open(path, "rb") as f:
             while chunk := f.read(1024 * 1024):

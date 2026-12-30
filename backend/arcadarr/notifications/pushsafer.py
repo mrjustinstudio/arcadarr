@@ -11,7 +11,7 @@ from typing import Any
 
 import httpx
 
-from .. import runtime_config
+from .. import outside_json, runtime_config
 from ..words import tr
 from .base import PROBLEM_EVENTS, event_title, render_default_text, test_send
 
@@ -50,7 +50,7 @@ class PushsaferChannel:
         with httpx.Client(timeout=self._timeout) as h:
             res = h.post(API, data=form)
             res.raise_for_status()
-            data = res.json() if res.content else {}
+            data = outside_json.of(res) if res.content else {}
         if str(data.get("status")) != "1":
             raise httpx.HTTPError(tr("Pushsafer: {value}", value=data.get("error", "refused")))
         return True

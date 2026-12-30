@@ -142,9 +142,9 @@ export default function MoveFromAppPanel() {
 
       {(!job || ['failed', 'done', 'cancelled'].includes(job.phase)) && (
         <form onSubmit={read} className="grid gap-3">
-          <fieldset>
+          <fieldset className="min-w-0">
             <legend className={labelClass} style={{ color: 'var(--color-ink-dim)' }}>{t('Move from')}</legend>
-            <div className="flex gap-4 mt-1">
+            <div className="flex flex-wrap gap-x-4 gap-y-1 mt-1">
               {Object.entries(SOURCES).map(([id, s]) => (
                 <label key={id} className="flex items-center gap-1 text-sm">
                   <input type="radio" name="source" value={id} checked={source === id} onChange={() => setSource(id)} />

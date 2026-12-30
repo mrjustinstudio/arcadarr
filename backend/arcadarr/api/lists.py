@@ -415,6 +415,9 @@ def test_source(name: str, payload: TestValues | None = None) -> dict:
         raise HTTPException(status_code=404, detail=tr("Unknown list: {name}", name=name))
     with runtime_config.overriding(test_overrides(payload)):
         ok, message = import_lists.test_list(name)
+    # (message is an ImportListError's text, always Arcadarr's own words: a
+    # failed connection says why in words from services/reach, not httpx's)
+    # codeql[py/stack-trace-exposure]
     return {"ok": ok, "message": message}
 
 

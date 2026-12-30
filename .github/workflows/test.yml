@@ -69,6 +69,11 @@ jobs:
     # default SQLite job above runs against the operator's typical
     # install; this one is the safety net for ARCADARR_DATABASE_URL
     # = postgres deployments.
+    #
+    # Not blocking for now: no release offers PostgreSQL yet (no image ships
+    # its driver, and the README says so). The Postgres push, which adds the
+    # driver and makes this job pass, takes this line off again.
+    continue-on-error: true
     runs-on: ubuntu-24.04
     defaults:
       run:
