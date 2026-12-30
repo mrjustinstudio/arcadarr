@@ -43,6 +43,7 @@ from .. import security
 from ..db import SessionLocal
 from ..models import CouchProfile, _utcnow
 from ..services import couch_devices
+from ..words import tr
 from . import couch
 
 logger = logging.getLogger(__name__)
@@ -282,7 +283,7 @@ def _game_and_profile(game_id: int | None, profile_id: int) -> tuple[dict | None
             }
         prof = s.get(CouchProfile, profile_id)
         if prof is None:
-            raise HTTPException(status_code=404, detail="Profile not found")
+            raise HTTPException(status_code=404, detail=tr("Profile not found"))
         seat = Seat(
             profile_id=prof.id,
             name=prof.name,
@@ -316,7 +317,7 @@ async def create_lobby(payload: CreateIn) -> dict:
     now = time.monotonic()
     async with STORE.lock():
         if len(STORE.lobbies) >= MAX_LOBBIES:
-            raise HTTPException(status_code=429, detail="Too many lobbies open")
+            raise HTTPException(status_code=429, detail=tr("Too many lobbies open"))
         lobby = Lobby(id=_new_id(), game=game, host=seat, created_at=_utcnow(), born=now, last_activity=now)
         STORE.lobbies[lobby.id] = lobby
         out = lobby_out(lobby)
@@ -329,7 +330,7 @@ async def get_lobby(lobby_id: str) -> dict:
     async with STORE.lock():
         lobby = STORE.lobbies.get(lobby_id)
         if lobby is None:
-            raise HTTPException(status_code=404, detail="Lobby not found")
+            raise HTTPException(status_code=404, detail=tr("Lobby not found"))
         return lobby_out(lobby)
 
 
@@ -340,9 +341,9 @@ async def join_lobby(lobby_id: str, payload: JoinIn) -> dict:
     async with STORE.lock():
         lobby = STORE.lobbies.get(lobby_id)
         if lobby is None:
-            raise HTTPException(status_code=404, detail="Lobby not found")
+            raise HTTPException(status_code=404, detail=tr("Lobby not found"))
         if lobby.status != "waiting" or lobby.guest is not None:
-            raise HTTPException(status_code=409, detail="Someone already joined this lobby")
+            raise HTTPException(status_code=409, detail=tr("Someone already joined this lobby"))
         lobby.guest = seat
         lobby.status = "full"
         lobby.last_activity = time.monotonic()
@@ -367,7 +368,7 @@ async def leave_lobby(lobby_id: str, payload: LeaveIn) -> None:
             return None  # already gone: leaving twice is fine
         role = _role_for(lobby, payload.seat_token)
         if role is None:
-            raise HTTPException(status_code=403, detail="That seat token isn't for this lobby")
+            raise HTTPException(status_code=403, detail=tr("That seat token isn't for this lobby"))
         STORE._close_locked(lobby, "host_left" if role == "p1" else "guest_left")
     other = lobby.other(role)
     if other is not None and other.conn is not None:

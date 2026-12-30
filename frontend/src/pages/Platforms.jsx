@@ -1,7 +1,10 @@
+import { Folder, Globe, RefreshCw } from 'lucide-react';
+import PageToolbar, { ToolbarButton } from '../components/PageToolbar.jsx';
 import { useState } from 'react';
 import { useFetch } from '../useFetch.js';
 import { patchJSON } from '../api.js';
-import EmptyState, { ErrorState, LoadingShimmer } from '../components/EmptyState.jsx';
+import { t, tp } from '../i18n.js';
+import EmptyState, { ErrorState, InlinePlaceholder, LoadingShimmer } from '../components/EmptyState.jsx';
 import Completeness from '../components/Completeness.jsx';
 
 export default function Platforms() {
@@ -15,16 +18,17 @@ export default function Platforms() {
   return (
     <div>
       <div className="mb-4">
-        <h1 className="font-display text-2xl tracking-wider">Platforms</h1>
+        <h1 className="font-display text-2xl tracking-wider">{t('Platforms')}</h1>
         <p className="font-mono text-xs mt-1" style={{ color: 'var(--color-ink-dim)' }}>
-          {loading ? 'Loading…' : `${list.length} systems · ${totalGames} games`}
+          {loading ? <InlinePlaceholder /> : `${tp(list.length, '{n} systems', '{n} systems')} · ${tp(totalGames, '{n} games', '{n} games')}`}
         </p>
       </div>
+      <PageToolbar label={t('Platforms')} actions={<ToolbarButton icon={RefreshCw} label={t('Refresh')} onClick={refetch} />} />
       {error && <ErrorState error={error} onRetry={refetch} />}
-      {!error && loading && !data && <LoadingShimmer />}
+      {!error && loading && !data && <LoadingShimmer variant="cards" />}
       {checked && <Completeness key={checked.slug} platform={checked} onClose={() => setChecking(null)} />}
       {!error && !loading && list.length === 0 && (
-        <EmptyState title="No platforms" hint="Restart should seed the platform list." />
+        <EmptyState title={t('No platforms')} hint={t('Restart should seed the platform list.')} />
       )}
       {list.length > 0 && (
         <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))' }}>
@@ -67,24 +71,24 @@ function PlatformCard({ platform, editing, onEdit, onCheck, onClose, onSaved }) 
 
       <div className="font-mono text-[10px]" style={{ color: 'var(--color-ink-dim)' }}>
         <div className="truncate" title={platform.folder_name}>
-          📁 {platform.folder_name}
+          <Folder size={12} className="inline mr-1" aria-label={t('Folder')} role="img" />{platform.folder_name}
         </div>
-        <div>🌐 {(platform.region_priority || []).join(' › ')}</div>
+        <div><Globe size={12} className="inline mr-1" aria-label={t('Regions')} role="img" />{(platform.region_priority || []).join(' › ')}</div>
       </div>
 
       {!editing ? (
         <div className="flex gap-2 mt-1">
           <button
             onClick={onEdit}
-            className="px-2 py-1 rounded-sm text-[10px] font-mono uppercase tracking-wider surface-2"
+            className="admin-only px-2 py-1 rounded-sm text-[10px] font-mono uppercase tracking-wider surface-2"
           >
-            Edit
+            {t('Edit')}
           </button>
           <button
             onClick={onCheck}
             className="px-2 py-1 rounded-sm text-[10px] font-mono uppercase tracking-wider surface-2"
           >
-            Completeness
+            {t('Completeness')}
           </button>
         </div>
       ) : (
@@ -133,23 +137,27 @@ function PlatformEditor({ platform, onClose, onSaved }) {
 
   return (
     <div className="grid gap-2 mt-1">
-      <Field label="Folder name" value={folderName} onChange={setFolderName} />
-      <Field label="Short name" value={shortName} onChange={setShortName} />
-      <Field label="Region order (comma)" value={regionOrder} onChange={setRegionOrder} />
-      <Field label="ROM extensions (comma)" value={extensions} onChange={setExtensions} />
+      <Field label={t('Folder name')} value={folderName} onChange={setFolderName} />
+      <Field label={t('Short name')} value={shortName} onChange={setShortName} />
+      <Field label={t('Region order (comma)')} value={regionOrder} onChange={setRegionOrder} />
+      <Field label={t('ROM extensions (comma)')} value={extensions} onChange={setExtensions} />
       <Field
-        label="Launch command (template)"
+        label={t('Launch command (template)')}
         value={launchCommand}
         onChange={setLaunchCommand}
       />
       <p className="font-mono text-[9px] -mt-1" style={{ color: 'var(--color-ink-dim)' }}>
-        Tokens: <code>{'{file}'}</code>, <code>{'{file_quoted}'}</code>,{' '}
-        <code>{'{filename}'}</code>, <code>{'{file_dir}'}</code>,{' '}
-        <code>{'{title}'}</code>, <code>{'{platform_slug}'}</code>,{' '}
-        <code>{'{platform_folder}'}</code>. Example:{' '}
-        <code>retroarch -L cores/snes9x.so {'{file_quoted}'}</code>.
-        Arcadarr never runs this command — it just renders the template
-        and lets you copy the result.
+        {t('Tokens: {tokens}. Example: {example}. Arcadarr never runs this command — it just renders the template and lets you copy the result.', {
+          tokens: (
+            <>
+              <code>{'{file}'}</code>, <code>{'{file_quoted}'}</code>,{' '}
+              <code>{'{filename}'}</code>, <code>{'{file_dir}'}</code>,{' '}
+              <code>{'{title}'}</code>, <code>{'{platform_slug}'}</code>,{' '}
+              <code>{'{platform_folder}'}</code>
+            </>
+          ),
+          example: <code>retroarch -L cores/snes9x.so {'{file_quoted}'}</code>,
+        })}
       </p>
       <div className="flex items-center gap-2 mt-1">
         <button
@@ -158,16 +166,16 @@ function PlatformEditor({ platform, onClose, onSaved }) {
           className="px-2 py-1 rounded-sm text-[10px] font-mono uppercase tracking-wider disabled:opacity-50"
           style={{ background: 'var(--color-accent)', color: 'var(--color-bg)' }}
         >
-          {busy ? 'Saving…' : 'Save'}
+          {busy ? t('Saving…') : t('Save')}
         </button>
         <button
           onClick={onClose}
           className="px-2 py-1 rounded-sm text-[10px] font-mono uppercase tracking-wider surface-2"
         >
-          Cancel
+          {t('Cancel')}
         </button>
         {error && (
-          <span className="font-mono text-[10px]" style={{ color: '#ef4444' }}>
+          <span className="font-mono text-[10px]" style={{ color: 'var(--color-bad)' }}>
             {String(error.message ?? error)}
           </span>
         )}

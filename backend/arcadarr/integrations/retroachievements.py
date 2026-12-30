@@ -24,6 +24,7 @@ from dataclasses import dataclass
 import httpx
 
 from .. import runtime_config
+from ..words import tr
 
 API_KEY_KEY = "retroachievements.api_key"
 USERNAME_KEY = "retroachievements.username"
@@ -74,7 +75,7 @@ def username_validate() -> RAValidation:
     works on any valid username + API key."""
     creds = _credentials()
     if creds is None:
-        return RAValidation(ok=False, detail="API key + username are not configured.")
+        return RAValidation(ok=False, detail=tr("API key + username are not configured."))
     username, api_key = creds
     try:
         with _client() as h:
@@ -85,14 +86,14 @@ def username_validate() -> RAValidation:
         if res.status_code != 200:
             return RAValidation(
                 ok=False,
-                detail=f"HTTP {res.status_code} from RetroAchievements.",
+                detail=tr("HTTP {status_code} from RetroAchievements.", status_code=res.status_code),
             )
         data = res.json()
         if isinstance(data, dict) and data.get("Status") and "User" not in data:
             return RAValidation(ok=False, detail=str(data.get("Status")))
-        return RAValidation(ok=True, detail="OK", username=username)
+        return RAValidation(ok=True, detail=tr("OK"), username=username)
     except (httpx.HTTPError, json.JSONDecodeError) as e:
-        return RAValidation(ok=False, detail=f"RetroAchievements unreachable: {e}")
+        return RAValidation(ok=False, detail=tr("RetroAchievements unreachable: {e}", e=e))
 
 
 def game_summary(ra_game_id: int) -> RAGameSummary | None:

@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 
 from ..db import SessionLocal
 from ..models import Game, IncomingWebhook, _utcnow
+from ..words import tr
 
 router = APIRouter(tags=["webhooks"])
 
@@ -83,12 +84,12 @@ def create_webhook(
     if payload.action not in VALID_ACTIONS:
         raise HTTPException(
             status_code=400,
-            detail=f"action must be one of {sorted(VALID_ACTIONS)}",
+            detail=tr("action must be one of {value}", value=sorted(VALID_ACTIONS)),
         )
     if s.scalar(select(IncomingWebhook).where(IncomingWebhook.name == payload.name)):
         raise HTTPException(
             status_code=409,
-            detail="A webhook with that name already exists.",
+            detail=tr("A webhook with that name already exists."),
         )
     row = IncomingWebhook(
         name=payload.name,
@@ -114,7 +115,7 @@ def create_webhook(
 def delete_webhook(webhook_id: int, s: Session = Depends(_session)) -> None:
     row = s.get(IncomingWebhook, webhook_id)
     if row is None:
-        raise HTTPException(status_code=404, detail="Not found")
+        raise HTTPException(status_code=404, detail=tr("Not found"))
     s.delete(row)
     s.commit()
 
@@ -123,7 +124,7 @@ def delete_webhook(webhook_id: int, s: Session = Depends(_session)) -> None:
 def rotate_token(webhook_id: int, s: Session = Depends(_session)) -> WebhookOut:
     row = s.get(IncomingWebhook, webhook_id)
     if row is None:
-        raise HTTPException(status_code=404, detail="Not found")
+        raise HTTPException(status_code=404, detail=tr("Not found"))
     row.token = secrets.token_urlsafe(32)
     s.commit()
     s.refresh(row)
@@ -175,13 +176,13 @@ def receive_webhook(
 ) -> dict:
     row = s.scalar(select(IncomingWebhook).where(IncomingWebhook.name == name))
     if row is None:
-        raise HTTPException(status_code=404, detail="Webhook not found")
+        raise HTTPException(status_code=404, detail=tr("Webhook not found"))
     if not row.enabled:
-        raise HTTPException(status_code=403, detail="Webhook disabled")
+        raise HTTPException(status_code=403, detail=tr("Webhook disabled"))
 
     presented = token_header or token_query or ""
     if not hmac.compare_digest(presented, row.token):
-        raise HTTPException(status_code=401, detail="Invalid token")
+        raise HTTPException(status_code=401, detail=tr("Invalid token"))
 
     payload = payload or {}
     if row.action == "run_grab_sweep":

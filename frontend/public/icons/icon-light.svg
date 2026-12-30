@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- For light browser bars and home screens: the neon tile, dark letter. -->
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ff3fc0"/>
+      <stop offset="1" stop-color="#a855f7"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#g)"/>
+  <path fill="#0c0c1a" d="M26 12h12v6h6v6h6v28h-6V40H20v12h-6V24h6v-6h6zM20 24v10h24V24h-6v-6H26v6z"/>
+</svg>

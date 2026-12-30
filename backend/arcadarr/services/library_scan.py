@@ -43,8 +43,10 @@ from sqlalchemy import select
 from .. import verification
 from ..db import SessionLocal
 from ..models import Edition, EditionSource, Game, Platform, VerificationStatus
+from ..words import tr
 from . import game_status, multi_disc
 from .dat_catalog import _slug, dats_for, normalize, parse_title
+from .lifecycle import busy_work
 
 log = logging.getLogger(__name__)
 
@@ -164,6 +166,10 @@ class ScanState:
     by_name: int = 0
     by_file_name: int = 0
     already_known: int = 0
+    # Changed in the last STILL_COPYING_SECONDS, or still growing: left for
+    # the next scan. Links are never followed or recorded.
+    still_copying: int = 0
+    links_skipped: int = 0
     games_created: int = 0
     errors: int = 0
     last_error: str | None = None
@@ -172,6 +178,15 @@ class ScanState:
     started_at: float | None = None
     finished_at: float | None = None
 
+
+# A file changed in the last 5 minutes is still being copied (disc images
+# copy slowly; some tools stop and start). Like Bindarr's folder scan.
+STILL_COPYING_SECONDS = 300
+# The second look at new files' sizes, once per system folder.
+SETTLE_SECONDS = 1.0
+# Each folder listing gets this long, in its own thread: a share that hangs
+# halfway ends only its own scan (ShareTimeout).
+LIST_SECONDS = 30.0
 
 _state = ScanState()
 _lock = threading.Lock()
@@ -183,19 +198,39 @@ def state() -> dict:
         return asdict(_state)
 
 
-def folder_platform_slug(folder: str, known_slugs: set[str]) -> str | None:
+def own_folder_names(platforms) -> dict[str, str]:
+    """Arcadarr's own system folder names ("Nintendo - Game Boy", the layout
+    it files games into) -> slug, so a library it organised scans back in."""
+    return {p.folder_name.strip().lower(): p.slug for p in platforms if p.folder_name}
+
+
+def folder_platform_slug(folder: str, known_slugs: set[str], own: dict[str, str] | None = None) -> str | None:
     name = folder.strip().lower()
+    if own and name in own:
+        return own[name]
     if name in FOLDER_PLATFORMS:
         return FOLDER_PLATFORMS[name]
     return name if name in known_slugs else None
 
 
-def plan(root: Path, known_slugs: set[str]) -> tuple[list[tuple[str, str]], list[str]]:
+def plan(
+    root: Path, known_slugs: set[str], own: dict[str, str] | None = None
+) -> tuple[list[tuple[str, str]], list[str]]:
     """(folder, platform slug) pairs under ``root``, and the folders skipped."""
     pairs: list[tuple[str, str]] = []
     skipped: list[str] = []
-    for d in sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith(".")):
-        slug = folder_platform_slug(d.name, known_slugs)
+
+    # A system folder may be a link (people link ROM folders into their
+    # library, and earlier scans followed them); links inside it are not
+    # followed (_walk). The listing has a time limit like every other.
+    def is_dir(e: os.DirEntry) -> bool:
+        try:
+            return e.is_dir()
+        except OSError:
+            return False
+
+    for d in sorted(Path(e.path) for e in _list(root, root) if not e.name.startswith(".") and is_dir(e)):
+        slug = folder_platform_slug(d.name, known_slugs, own)
         if slug is None or slug in SHORT_NAME_PLATFORMS:
             skipped.append(d.name)
         else:
@@ -208,7 +243,7 @@ def start(root: Path, *, systems: list[str] | None, monitor: bool, hash_max_byte
     global _thread, _state
     with _lock:
         if _state.running:
-            raise RuntimeError("A library scan is already running.")
+            raise RuntimeError(tr("A library scan is already running."))
         _state = ScanState(running=True, root=str(root), started_at=time.time())
     _thread = threading.Thread(
         target=_run_safely,
@@ -237,6 +272,11 @@ def wait(timeout: float | None = None) -> None:
 def _run_safely(root: Path, **kw) -> None:
     try:
         run(root, _reset=False, **kw)
+    except ShareTimeout as e:
+        log.warning("Library scan of %s stopped: %s", root, e)
+        with _lock:
+            _state.errors += 1
+            _state.last_error = str(e)
     except Exception as e:  # pragma: no cover - logged and surfaced in state
         log.exception("Library scan failed")
         with _lock:
@@ -264,7 +304,7 @@ def run(
     if _reset:
         with _lock:
             if _state.running:
-                raise RuntimeError("A library scan is already running.")
+                raise RuntimeError(tr("A library scan is already running."))
             _state = ScanState(running=True, root=str(root), started_at=time.time())
     try:
         _scan(root, systems=systems, monitor=monitor, hash_max_bytes=hash_max_bytes)
@@ -277,10 +317,11 @@ def run(
     return state()
 
 
+@busy_work("library scan")
 def _scan(root: Path, *, systems: list[str] | None, monitor: bool, hash_max_bytes: int) -> None:
     with SessionLocal() as s:
         platforms = {p.slug: p for p in s.scalars(select(Platform)).all()}
-        pairs, skipped = plan(root, set(platforms))
+        pairs, skipped = plan(root, set(platforms), own_folder_names(platforms.values()))
         if systems:
             wanted = {x.strip().lower() for x in systems}
             pairs = [(f, slug) for f, slug in pairs if f.lower() in wanted or slug in wanted]
@@ -303,6 +344,7 @@ def _scan(root: Path, *, systems: list[str] | None, monitor: bool, hash_max_byte
                 _state.per_system[folder] = {"platform": slug, "files": 0, "added": 0, "verified": 0}
             _scan_system(s, root / folder, folder, platform, known_paths, monitor, hash_max_bytes)
             s.commit()
+        _remember_count(s, root)
         log.info("Library scan finished: %s", {k: v for k, v in state().items() if isinstance(v, int)})
     # One game per ".m3u" folder and the disc counts, then box art for what
     # the scan added: from ES-DE's media folder if there is one, then from
@@ -312,6 +354,24 @@ def _scan(root: Path, *, systems: list[str] | None, monitor: bool, hash_max_byte
     multi_disc.refresh_safely()
     local_media.link_all_safely(root)
     online_art.start(auto=True)
+
+
+def _remember_count(s, root: Path) -> None:
+    """How many ROMs the library folder holds, so an empty folder later
+    reads as an unmounted share (services/library_folders.online)."""
+    from . import library_folders
+
+    if _stopping():
+        return
+    f = library_folders.folder_of(root, library_folders.all_folders(s))
+    if f is None:
+        return
+    with _lock:
+        seen = _state.files_seen
+    if seen:
+        f.last_scan_items = seen
+        f.empty_confirmed = None
+        s.commit()
 
 
 def _stopping() -> bool:
@@ -334,47 +394,176 @@ def _scan_system(
     touched: dict[int, Game] = {}
     pending = 0
 
-    for dirpath, dirnames, filenames in os.walk(folder_path):
-        dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
-        for fname in sorted(filenames):
-            if _stopping():
-                return
-            fp = Path(dirpath) / fname
-            ext = fp.suffix.lower()
-            if ext not in exts:
-                continue
+    # First the walk: what's new, leaving files still being copied. Then one
+    # second look at the sizes for the whole system folder (not one per
+    # file): a copy tool that sets an old date from the start still shows a
+    # growing size.
+    candidates: list[tuple[Path, int]] = []
+    for fp, is_link in _walk(folder_path):
+        if _stopping():
+            return
+        ext = fp.suffix.lower()
+        if ext not in exts:
+            continue
+        known = str(fp) in known_paths
+        if is_link and not known:
+            # A link inside a system folder is never followed for new files;
+            # a game already recorded through one keeps it.
             with _lock:
-                _state.files_seen += 1
-                _state.per_system[folder]["files"] += 1
-            if str(fp) in known_paths:
-                with _lock:
-                    _state.already_known += 1
-                continue
-            try:
-                edition, game, how = _record(s, fp, platform, indexes, by_name, games, monitor, hash_max)
-            except OSError as e:
-                with _lock:
-                    _state.errors += 1
-                    _state.last_error = f"{fp.name}: {e}"
-                continue
-            known_paths.add(str(fp))
-            touched[game.id] = game
+                _state.links_skipped += 1
+            continue
+        if not known and _still_copying(fp):
             with _lock:
-                _state.added += 1
-                _state.per_system[folder]["added"] += 1
-                if how == "hash":
-                    _state.verified += 1
-                    _state.per_system[folder]["verified"] += 1
-                elif how == "dat_name":
-                    _state.by_name += 1
-                else:
-                    _state.by_file_name += 1
-            pending += 1
-            if pending >= COMMIT_EVERY:
-                _finish(s, touched)
-                touched = {}
-                pending = 0
+                _state.still_copying += 1
+            continue
+        with _lock:
+            _state.files_seen += 1
+            _state.per_system[folder]["files"] += 1
+        if known:
+            with _lock:
+                _state.already_known += 1
+            continue
+        try:
+            candidates.append((fp, fp.stat().st_size))
+        except OSError:
+            continue
+    if candidates and SETTLE_SECONDS:
+        time.sleep(SETTLE_SECONDS)
+    for fp, size in candidates:
+        if _stopping():
+            return
+        try:
+            growing = fp.stat().st_size != size
+        except OSError:
+            growing = True
+        if growing:
+            with _lock:
+                _state.still_copying += 1
+                _state.files_seen -= 1
+                _state.per_system[folder]["files"] -= 1
+            continue
+        try:
+            edition, game, how = _record(s, fp, platform, indexes, by_name, games, monitor, hash_max)
+        except OSError as e:
+            with _lock:
+                _state.errors += 1
+                _state.last_error = f"{fp.name}: {e}"
+            continue
+        known_paths.add(str(fp))
+        touched[game.id] = game
+        with _lock:
+            _state.added += 1
+            _state.per_system[folder]["added"] += 1
+            if how == "hash":
+                _state.verified += 1
+                _state.per_system[folder]["verified"] += 1
+            elif how == "dat_name":
+                _state.by_name += 1
+            else:
+                _state.by_file_name += 1
+        pending += 1
+        if pending >= COMMIT_EVERY:
+            _finish(s, touched)
+            touched = {}
+            pending = 0
     _finish(s, touched)
+
+
+class ShareTimeout(RuntimeError):
+    """A folder listing didn't answer within LIST_SECONDS."""
+
+
+_stuck_lists: dict[str, threading.Thread] = {}
+_stuck_lock = threading.Lock()
+
+
+def _list(path: Path, root: Path) -> list[os.DirEntry]:
+    """List one folder in its own thread with a time limit. While a listing
+    is stuck for a scan root, that root's scans stop at once rather than pile
+    up threads."""
+    from concurrent.futures import Future
+    from concurrent.futures import TimeoutError as FutureTimeout
+
+    key = os.path.normcase(os.path.abspath(str(root)))
+    with _stuck_lock:
+        old = _stuck_lists.get(key)
+        if old is not None and old.is_alive():
+            raise ShareTimeout(_TIMEOUT.format(name=path.name))
+    fut: Future = Future()
+
+    def read():
+        try:
+            with os.scandir(path) as it:
+                fut.set_result(list(it))
+        except BaseException as e:  # noqa: BLE001
+            fut.set_exception(e)
+
+    thread = threading.Thread(target=read, name="library-scan-list", daemon=True)
+    thread.start()
+    try:
+        return fut.result(timeout=LIST_SECONDS)
+    except FutureTimeout as e:
+        with _stuck_lock:
+            _stuck_lists[key] = thread
+        raise ShareTimeout(_TIMEOUT.format(name=path.name)) from e
+
+
+_TIMEOUT = (
+    "The folder stopped answering while reading {name}. "
+    "Scan again once it's reachable; what was found so far is kept."
+)
+
+
+def _is_link(e: os.DirEntry) -> bool:
+    if e.is_symlink():
+        return True
+    is_junction = getattr(e, "is_junction", None)  # Windows junctions (Python 3.12+)
+    return bool(is_junction and is_junction())
+
+
+def _walk(folder_path: Path):
+    """Yield (file path, is_link) under a system folder, sorted, top-down.
+    The system folder itself may be a link (a ROM folder linked into the
+    library, as before); links inside it are never followed, so there are
+    no loops and no wandering into other folders. Raises ShareTimeout."""
+    stack = [folder_path]
+    while stack:
+        d = stack.pop()
+        try:
+            entries = _list(d, folder_path)
+        except ShareTimeout:
+            raise
+        except OSError as e:
+            with _lock:
+                _state.errors += 1
+                _state.last_error = f"{d.name}: {e}"
+            continue
+        dirs = []
+        for e in sorted(entries, key=lambda x: x.name):
+            link = _is_link(e)
+            try:
+                if not link and e.is_dir(follow_symlinks=False):
+                    if not e.name.startswith("."):
+                        dirs.append(Path(e.path))
+                    continue
+                if link:
+                    if e.is_file():  # a linked file; a linked folder is never entered
+                        yield Path(e.path), True
+                    continue
+                if e.is_file(follow_symlinks=False):
+                    yield Path(e.path), False
+            except OSError:
+                continue
+        stack.extend(reversed(dirs))
+
+
+def _still_copying(fp: Path) -> bool:
+    """True for a file changed in the last STILL_COPYING_SECONDS: it's
+    probably still being copied in, so the next scan records it."""
+    try:
+        return time.time() - fp.stat().st_mtime < STILL_COPYING_SECONDS
+    except OSError:
+        return True
 
 
 def _finish(s, touched: dict[int, Game]) -> None:

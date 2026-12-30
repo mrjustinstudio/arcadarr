@@ -98,6 +98,7 @@ def test_key_and_session_both_work(client):
     assert client.get("/api/couch/systems", headers={"X-Api-Key": plaintext}).status_code == 200
     from arcadarr import security
 
+    security.set_password("couch-test-pass")  # a session needs an account
     client.cookies.set(security.SESSION_COOKIE, security.issue_session_cookie())
     assert client.get("/api/couch/systems").status_code == 200
 
@@ -526,6 +527,16 @@ def test_save_size_cap_without_content_length(client, owner):
 
     assert client.put(url, content=chunks()).status_code == 413
     assert client.get(url).status_code == 404
+
+
+def test_a_save_over_a_megabyte_is_kept(client, owner):
+    """A save state is often a few MB; the app's 1 MB limit for other
+    requests doesn't apply to it (main.MAX_BODY)."""
+    pid, gid = owner
+    url = f"/api/couch/profiles/{pid}/games/{gid}/saves/state/3"
+    big = b"s" * (4 * 1024 * 1024)
+    assert client.put(url, content=big).status_code in (200, 201)
+    assert client.get(url).content == big
 
 
 def test_saves_need_real_profile_and_game(client, owner):

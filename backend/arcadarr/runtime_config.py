@@ -9,10 +9,18 @@ Resolution order for ``get_with_fallback(key, default)``:
 Stored values are coerced from string back to int / float / bool when
 the env-default is one of those types, so callers don't need to know
 whether the value came from the DB or the environment.
+
+``overriding(values)`` puts typed-but-unsaved values in front of the
+Setting table for the current request only, so a Test button checks what
+is in the form, not what was saved (DESIGN-RULES A4.4). Nothing is
+written. An empty value there reads as "not set", as Save would make it.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any
 
 from .config import settings as _env_settings
@@ -20,6 +28,28 @@ from .db import SessionLocal
 from .models import Setting
 
 _MISSING = object()
+
+# Typed values a Test is running with; None outside one. A ContextVar, so
+# one request's values never leak into another (or into the loops).
+_overrides: ContextVar[dict[str, Any] | None] = ContextVar("runtime_config_overrides", default=None)
+
+
+@contextmanager
+def overriding(values: dict[str, Any]) -> Iterator[None]:
+    """Read ``values`` in place of the saved settings inside the block."""
+    token = _overrides.set(dict(values))
+    try:
+        yield
+    finally:
+        _overrides.reset(token)
+
+
+def overriding_active() -> bool:
+    """True inside ``overriding``: a Test with typed values. Code that
+    caches something derived from settings (IGDB's token) neither reads
+    nor writes that cache then, so the typed values are really checked and
+    nothing is saved."""
+    return _overrides.get() is not None
 
 
 def _coerce(value: str, like: Any) -> Any:
@@ -41,6 +71,18 @@ def _coerce(value: str, like: Any) -> Any:
 
 def get_with_fallback(key: str, default: Any = _MISSING) -> Any:
     """Read ``key`` from the Setting table, falling back to env settings."""
+    overrides = _overrides.get()
+    if overrides is not None and key in overrides:
+        value = overrides[key]
+        if value is not None and value != "":
+            env_default = getattr(_env_settings, key, _MISSING)
+            # Stored as text, as set_value would store it.
+            text = str(value).lower() if isinstance(value, bool) else str(value)
+            return _coerce(text, env_default) if env_default is not _MISSING else text
+        # Cleared in the form: as if not set, which is what Save would do.
+        if hasattr(_env_settings, key):
+            return getattr(_env_settings, key)
+        return None if default is _MISSING else default
     with SessionLocal() as s:
         row = s.get(Setting, key)
         if row is not None and row.value is not None:

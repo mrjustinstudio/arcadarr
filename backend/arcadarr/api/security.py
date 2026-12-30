@@ -19,11 +19,15 @@ Everything else is protected once auth_required is on.
 
 from __future__ import annotations
 
+import asyncio
+
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
-from .. import proxy, security
-from ..login_throttle import LoginThrottle
+from .. import proxy, security, users
+from ..login_throttle import LoginThrottle, NameSlowdown
+from ..words import keep, tr, tr_n
 
 router = APIRouter(prefix="/api/security", tags=["security"])
 
@@ -41,6 +45,15 @@ class StatusOut(BaseModel):
     setup_required: bool = False
     # Sign-in not required for local addresses (off by default).
     local_bypass: bool = False
+    # Who is signed in (None for the API key, sign-in off, or nobody).
+    user: dict | None = None
+    # More than one person signs in, so the sign-in page asks for a name.
+    name_required: bool = False
+    # After reset-auth: this admin may set a new password on the sign-in page.
+    reset_for: str | None = None
+    # "No sign-in on this network" is on while several people sign in: a
+    # role means nothing at home then (Status and Settings > Users warn).
+    bypass_warning: bool = False
 
 
 class LocalBypassIn(BaseModel):
@@ -48,12 +61,16 @@ class LocalBypassIn(BaseModel):
 
 
 class LoginIn(BaseModel):
-    password: str = Field(min_length=1)
+    # May be left empty while there's only one person who signs in.
+    username: str | None = Field(default=None, max_length=64)
+    password: str = Field(min_length=1, max_length=256)
 
 
 class PasswordChangeIn(BaseModel):
-    new_password: str = Field(min_length=8)
+    new_password: str = Field(min_length=8, max_length=256)
     current_password: str | None = None
+    # First run only: the first admin's name ("admin" when empty).
+    username: str | None = Field(default=None, max_length=64)
 
 
 class AuthRequiredIn(BaseModel):
@@ -99,7 +116,11 @@ def _refuse_if_locked(request: Request) -> None:
         minutes = max(1, (wait + 59) // 60)
         raise HTTPException(
             status_code=429,
-            detail=f"Too many wrong passwords. Try again in {minutes} minute{'s' if minutes != 1 else ''}.",
+            detail=tr_n(
+                minutes,
+                "Too many wrong passwords. Try again in {n} minute.",
+                "Too many wrong passwords. Try again in {n} minutes.",
+            ),
             headers={"Retry-After": str(wait)},
         )
 
@@ -127,12 +148,27 @@ def _is_authenticated(request: Request) -> bool:
 
 
 def _status(request: Request) -> StatusOut:
+    from ..db import SessionLocal
+
+    who = security.session_who(request.cookies.get(security.SESSION_COOKIE))
+    with SessionLocal() as s:
+        n = users.count_users(s)
+        reset = users.needs_password(s) if n else None
+        from ..models import User
+
+        row = s.get(User, who.id) if who and who.id is not None else None
+        language = row.language if row is not None else None
+    bypass = security.is_local_bypass()
     return StatusOut(
         auth_required=security.is_auth_required(),
         has_password=security.has_password(),
         authenticated=_is_authenticated(request),
         setup_required=security.needs_setup(),
-        local_bypass=security.is_local_bypass(),
+        local_bypass=bypass,
+        user={"id": who.id, "username": who.name, "role": who.role, "language": language} if who else None,
+        name_required=n > 1,
+        reset_for=reset.username if reset is not None else None,
+        bypass_warning=bypass and n > 1,
     )
 
 
@@ -144,19 +180,47 @@ def status(request: Request) -> StatusOut:
     return _status(request)
 
 
+def _names(request: Request) -> NameSlowdown:
+    slow = getattr(request.app.state, "login_names", None)
+    if slow is None:
+        slow = request.app.state.login_names = NameSlowdown()
+    return slow
+
+
+WRONG = keep("Wrong name or password.")
+
+
 @router.post("/login")
-def login(payload: LoginIn, request: Request, response: Response) -> dict:
-    if not security.has_password():
-        raise HTTPException(status_code=400, detail="No password configured.")
+async def login(payload: LoginIn, request: Request, response: Response) -> dict:
+    from ..db import SessionLocal
+
+    if not await run_in_threadpool(security.anyone_can_sign_in):
+        raise HTTPException(status_code=400, detail=tr("No password configured."))
     _refuse_if_locked(request)
-    if not security.verify_password_setting(payload.password):
-        # Constant-time inside verify_password keeps timing differences down.
+    name = (payload.username or "").strip()
+    # Wrong passwords for a name slow its next tries down; they never lock
+    # it, so a stranger guessing can't keep its owner out.
+    wait = _names(request).delay(name)
+    if wait:
+        await asyncio.sleep(wait)
+
+    def check():
+        with SessionLocal() as s:
+            if name == "" and users.count_users(s) > 1:
+                users.authenticate(s, "\0", payload.password)  # same work, no answer
+                return None
+            u = users.authenticate(s, name, payload.password)
+            return (security.issue_session_cookie(u), u.username) if u else None
+
+    signed = await run_in_threadpool(check)
+    if signed is None:
         _throttle(request).failed(_client(request))
-        raise HTTPException(status_code=401, detail="Invalid password.")
+        _names(request).failed(name)
+        raise HTTPException(status_code=401, detail=tr(WRONG))
     _throttle(request).succeeded(_client(request))
-    token = security.issue_session_cookie()
-    _set_session_cookie(response, token, request)
-    return {"ok": True}
+    _names(request).succeeded(name)
+    _set_session_cookie(response, signed[0], request)
+    return {"ok": True, "username": signed[1]}
 
 
 @router.post("/logout")
@@ -167,41 +231,61 @@ def logout(response: Response) -> dict:
 
 @router.post("/password")
 def change_password(payload: PasswordChangeIn, request: Request, response: Response) -> dict:
-    """Set or change the operator password. First-set (no current
-    password yet) is allowed without verification — anything else
-    requires the current password to prevent CSRF-style takeover."""
-    if security.has_password():
-        _refuse_if_locked(request)
-        if not payload.current_password or not security.verify_password_setting(payload.current_password):
-            _throttle(request).failed(_client(request))
-            raise HTTPException(status_code=401, detail="Current password is incorrect.")
-    try:
-        security.set_password(payload.new_password)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
-    # Issue a fresh session so the operator stays logged in after the
-    # password change.
-    if security.is_auth_required() or _is_authenticated(request):
-        _set_session_cookie(response, security.issue_session_cookie(), request)
+    """The first-run screen (no admin yet: make the first one), or after
+    ``arcadarr reset-auth`` (that admin sets a new password). Otherwise it
+    changes the signed-in person's own password, which needs the current
+    one (POST /api/users/me/password does the same)."""
+    from ..db import SessionLocal
+
+    with SessionLocal() as s:
+        security._ensure_users(s)
+        try:
+            who = security.session_who(request.cookies.get(security.SESSION_COOKIE))
+            if users.count_users(s) == 0:
+                u = users.create_first_admin(s, payload.username, payload.new_password)
+            elif who is None and (reset := users.needs_password(s)) is not None:
+                # Someone signed in changes their own password below, even
+                # while another admin's sign-in is reset.
+                u = users.set_password(
+                    s, users.SYSTEM, reset.id, payload.new_password, action="password set after reset"
+                )
+            else:
+                target = who.id if who is not None and who.id is not None else 1
+                _refuse_if_locked(request)
+                try:
+                    u = users.change_own_password(
+                        s, target, payload.current_password or "", payload.new_password
+                    )
+                except users.UserError as e:
+                    if "current password" in str(e):
+                        _throttle(request).failed(_client(request))
+                        raise HTTPException(
+                            status_code=401, detail=tr("Current password is incorrect.")
+                        ) from e
+                    raise
+        except users.UserError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        # Stay signed in after setting or changing it (the old sessions end).
+        _set_session_cookie(response, security.issue_session_cookie(u), request)
     return {"ok": True}
 
 
 # The API key is a stored secret: it's only shown to a signed-in caller,
 # even when sign-in is off for the rest of the app.
-NOT_SIGNED_IN = "Sign in to see the API key (set a password in Settings > Security first)."
+NOT_SIGNED_IN = keep("Sign in to see the API key (set a password in Settings > Security first).")
 
 
 @router.get("/api-key", response_model=ApiKeyOut)
 def get_api_key(request: Request) -> ApiKeyOut:
     if not _signed_in(request):
-        raise HTTPException(status_code=401, detail=NOT_SIGNED_IN)
+        raise HTTPException(status_code=401, detail=tr(NOT_SIGNED_IN))
     return ApiKeyOut(api_key=security.get_or_create_api_key())
 
 
 @router.post("/api-key/rotate", response_model=ApiKeyOut)
 def rotate(request: Request) -> ApiKeyOut:
     if not _signed_in(request):
-        raise HTTPException(status_code=401, detail=NOT_SIGNED_IN)
+        raise HTTPException(status_code=401, detail=tr(NOT_SIGNED_IN))
     return ApiKeyOut(api_key=security.rotate_api_key())
 
 
@@ -210,7 +294,7 @@ def set_local_bypass(payload: LocalBypassIn, request: Request) -> StatusOut:
     """Sign-in not required for local addresses (loopback and private
     networks). Off by default; needs an admin account to turn on."""
     if payload.enabled and not security.has_password():
-        raise HTTPException(status_code=400, detail="Set a password first.")
+        raise HTTPException(status_code=400, detail=tr("Set a password first."))
     security.set_local_bypass(payload.enabled)
     return _status(request)
 
@@ -252,7 +336,7 @@ class ApiKeyCreate(BaseModel):
 @router.get("/api-keys", response_model=list[ApiKeyOutNamed])
 def list_named_keys(request: Request) -> list[ApiKeyOutNamed]:
     if security.is_auth_required() and not _is_authenticated(request):
-        raise HTTPException(status_code=401, detail="Authentication required.")
+        raise HTTPException(status_code=401, detail=tr("Authentication required."))
     from ..services import api_keys as _ak
 
     return [ApiKeyOutNamed(**row) for row in _ak.list_keys()]
@@ -261,7 +345,7 @@ def list_named_keys(request: Request) -> list[ApiKeyOutNamed]:
 @router.post("/api-keys", response_model=ApiKeyCreated, status_code=201)
 def create_named_key(payload: ApiKeyCreate, request: Request) -> ApiKeyCreated:
     if security.is_auth_required() and not _is_authenticated(request):
-        raise HTTPException(status_code=401, detail="Authentication required.")
+        raise HTTPException(status_code=401, detail=tr("Authentication required."))
     from ..services import api_keys as _ak
 
     try:
@@ -282,19 +366,19 @@ def create_named_key(payload: ApiKeyCreate, request: Request) -> ApiKeyCreated:
 @router.post("/api-keys/{key_id}/revoke", response_model=ApiKeyOutNamed)
 def revoke_named_key(key_id: int, request: Request) -> ApiKeyOutNamed:
     if security.is_auth_required() and not _is_authenticated(request):
-        raise HTTPException(status_code=401, detail="Authentication required.")
+        raise HTTPException(status_code=401, detail=tr("Authentication required."))
     from ..services import api_keys as _ak
 
     if not _ak.revoke(key_id):
-        raise HTTPException(status_code=404, detail="Key not found.")
+        raise HTTPException(status_code=404, detail=tr("Key not found."))
     return next(ApiKeyOutNamed(**r) for r in _ak.list_keys() if r["id"] == key_id)
 
 
 @router.delete("/api-keys/{key_id}", status_code=204)
 def delete_named_key(key_id: int, request: Request) -> None:
     if security.is_auth_required() and not _is_authenticated(request):
-        raise HTTPException(status_code=401, detail="Authentication required.")
+        raise HTTPException(status_code=401, detail=tr("Authentication required."))
     from ..services import api_keys as _ak
 
     if not _ak.delete(key_id):
-        raise HTTPException(status_code=404, detail="Key not found.")
+        raise HTTPException(status_code=404, detail=tr("Key not found."))

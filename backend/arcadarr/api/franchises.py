@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from ..db import SessionLocal
 from ..models import Franchise, Game
+from ..words import tr
 
 router = APIRouter(prefix="/api/franchises", tags=["franchises"])
 
@@ -52,7 +53,7 @@ def list_franchises(s: Session = Depends(_session)) -> list[FranchiseOut]:
 def create_franchise(payload: FranchiseIn, s: Session = Depends(_session)) -> FranchiseOut:
     slug = _slugify(payload.name)
     if s.scalar(select(Franchise).where(Franchise.slug == slug)):
-        raise HTTPException(status_code=409, detail="Franchise with that name exists.")
+        raise HTTPException(status_code=409, detail=tr("Franchise with that name exists."))
     row = Franchise(slug=slug, name=payload.name, igdb_id=payload.igdb_id)
     s.add(row)
     s.commit()
@@ -64,7 +65,7 @@ def create_franchise(payload: FranchiseIn, s: Session = Depends(_session)) -> Fr
 def delete_franchise(fid: int, s: Session = Depends(_session)) -> None:
     row = s.get(Franchise, fid)
     if row is None:
-        raise HTTPException(status_code=404, detail="Not found")
+        raise HTTPException(status_code=404, detail=tr("Not found"))
     # Null out franchise_id on member games rather than cascading.
     for g in s.scalars(select(Game).where(Game.franchise_id == fid)).all():
         g.franchise_id = None
@@ -76,7 +77,7 @@ def delete_franchise(fid: int, s: Session = Depends(_session)) -> None:
 def list_games(fid: int, s: Session = Depends(_session)) -> dict:
     row = s.get(Franchise, fid)
     if row is None:
-        raise HTTPException(status_code=404, detail="Not found")
+        raise HTTPException(status_code=404, detail=tr("Not found"))
     games = s.scalars(select(Game).where(Game.franchise_id == fid).order_by(Game.title)).all()
     return {
         "franchise": {"id": row.id, "name": row.name, "slug": row.slug, "igdb_id": row.igdb_id},

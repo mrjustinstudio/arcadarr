@@ -30,6 +30,7 @@ from ..models import (
     _utcnow,
 )
 from . import events as events_bus
+from . import library_folders
 from . import notifications as notify_service
 
 REVERIFY_MAX_BYTES = 4 * 1024 * 1024 * 1024  # 4 GB — skip re-verify on bigger files
@@ -51,6 +52,7 @@ def run_library_audit(*, batch_size: int = 5000, reverify_max_bytes: int = REVER
         "newly_verifiable": 0,
         "newly_bad_dump": 0,
         "skipped_reverify_too_large": 0,
+        "skipped_folder_offline": 0,
     }
     indexes = verification.loaded_dats()
 
@@ -62,10 +64,16 @@ def run_library_audit(*, batch_size: int = 5000, reverify_max_bytes: int = REVER
 
         editions = s.scalars(select(Edition).limit(batch_size)).all()
         summary["checked"] = len(editions)
+        # A folder that can't be reached (the other NAS is off) says nothing
+        # about its files: they're never reported missing.
+        folders = library_folders.state(s)
 
         for edition in editions:
             issue: tuple[str, str] | None = None
             path = Path(edition.file_path)
+            if folders.offline_path(path):
+                summary["skipped_folder_offline"] += 1
+                continue
             if not path.exists():
                 issue = ("missing", "ROM file missing on disk")
             else:
@@ -152,12 +160,14 @@ def auto_fix(*, dry_run: bool = True) -> dict:
         "fixed_size": 0,
         "acknowledged": 0,
         "errors": 0,
+        "skipped_folder_offline": 0,
         "dry_run": dry_run,
     }
 
     with SessionLocal() as s:
         issues = s.scalars(select(LibraryAuditIssue)).all()
         summary["considered"] = len(issues)
+        folders = library_folders.state(s)
 
         # Tracks editions we've decided to delete in this pass. We
         # need this because LibraryAuditIssue.edition_id is an FK to
@@ -171,6 +181,11 @@ def auto_fix(*, dry_run: bool = True) -> dict:
                 if issue.kind == "missing":
                     edition = s.get(Edition, issue.edition_id)
                     if edition is None:
+                        continue
+                    if folders.offline_path(edition.file_path) or Path(edition.file_path).exists():
+                        # Its folder can't be reached now, or the file is back:
+                        # not missing, so the edition stays.
+                        summary["skipped_folder_offline"] += 1
                         continue
                     if not dry_run:
                         editions_to_delete.append(edition.id)

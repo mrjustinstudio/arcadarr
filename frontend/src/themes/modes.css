@@ -1,0 +1,155 @@
+/* Light and dark (Settings → Appearance → Light or dark; colorMode.js sets
+ * html[data-mode]). Five themes are dark by nature and get a light palette
+ * here; Gray Disc is light by nature and gets a dark one. Each palette keeps
+ * its theme's accent hue, darkened or lightened until every text colour
+ * (ink, ink-dim, accent, accent-2 and the status colours in index.css)
+ * reaches WCAG AA, 4.5:1, on the page, surface and surface-2. */
+
+/* ---------- Arcade, light ---------- */
+html[data-mode='light'][data-theme='arcade'] {
+  --color-bg: #fbf7fc;
+  --color-surface: #ffffff;
+  --color-surface-2: #f3ecf6;
+  --color-ink: #1a1030;
+  --color-ink-dim: #5a4f6e;
+  --color-accent: #b0006f;
+  --color-accent-2: #00715b;
+  --color-line: rgba(176, 0, 111, 0.18);
+  --bg-overlay: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent 2px,
+    rgba(0, 0, 0, 0.025) 2px,
+    rgba(0, 0, 0, 0.025) 4px
+  );
+  --topbar-strip: linear-gradient(90deg, #b0006f, #00715b, #b0006f);
+}
+html[data-mode='light'][data-theme='arcade'] .font-display {
+  text-shadow: 0 0 8px rgba(176, 0, 111, 0.18);
+}
+/* Lighter scanlines on light covers, so the title stays easy to read. */
+html[data-mode='light'][data-theme='arcade'] .game-card__scanlines {
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent 2px,
+    rgba(0, 0, 0, 0.06) 2px,
+    rgba(0, 0, 0, 0.06) 4px
+  );
+}
+html[data-mode='light'][data-theme='arcade'] .sidebar-active {
+  background: linear-gradient(90deg, rgba(176, 0, 111, 0.10), transparent);
+}
+
+/* ---------- Cartridge, light ---------- */
+html[data-mode='light'][data-theme='cartridge'] {
+  --color-bg: #f6f5fb;
+  --color-surface: #ffffff;
+  --color-surface-2: #ecebf5;
+  --color-ink: #1e1e2e;
+  --color-ink-dim: #55556b;
+  --color-accent: #6a35c2;
+  --color-accent-2: #1a5db8;
+  --color-line: rgba(106, 53, 194, 0.16);
+  --topbar-strip: linear-gradient(90deg, #6a35c2, #1a5db8);
+}
+html[data-mode='light'][data-theme='cartridge'] .sidebar-active {
+  background: rgba(106, 53, 194, 0.08);
+}
+
+/* ---------- Ghost, light: frosted glass over lavender ---------- */
+html[data-mode='light'][data-theme='ghost'] {
+  --color-bg: #f5effd;
+  --color-surface: rgba(255, 255, 255, 0.72);
+  --color-surface-2: rgba(255, 255, 255, 0.5);
+  --color-ink: #1d0f33;
+  --color-ink-dim: #5b4a78;
+  --color-accent: #7036c8;
+  --color-accent-2: #5527b0;
+  --color-line: rgba(112, 54, 200, 0.2);
+  --bg-image:
+    radial-gradient(circle at 15% 20%, rgba(157, 107, 255, 0.20), transparent 45%),
+    radial-gradient(circle at 85% 80%, rgba(212, 168, 255, 0.28), transparent 50%),
+    linear-gradient(180deg, #f5effd 0%, #ece2fb 100%);
+}
+html[data-mode='light'][data-theme='ghost'] .surface,
+html[data-mode='light'][data-theme='ghost'] .surface-2 {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 1px 2px rgba(29, 15, 51, 0.06);
+  border: 1px solid var(--color-line);
+}
+html[data-mode='light'][data-theme='ghost'] aside,
+html[data-mode='light'][data-theme='ghost'] .drawer-panel {
+  background: rgba(245, 239, 253, 0.75) !important;
+}
+html[data-mode='light'][data-theme='ghost'] header {
+  background: rgba(245, 239, 253, 0.7) !important;
+}
+html[data-mode='light'][data-theme='ghost'] .sidebar-active {
+  background: linear-gradient(90deg, rgba(112, 54, 200, 0.12), transparent);
+}
+
+/* ---------- Woodgrain, light: pale wood, the same strip ---------- */
+html[data-mode='light'][data-theme='atari'] {
+  --color-bg: #f8f1e6;
+  --color-surface: #fffaf2;
+  --color-surface-2: #f0e4d2;
+  --color-ink: #2a1a0a;
+  --color-ink-dim: #664a2e;
+  --color-accent: #a3430b;
+  --color-accent-2: #6e5119;
+  --color-line: rgba(163, 67, 11, 0.2);
+}
+html[data-mode='light'][data-theme='atari'] .sidebar-active {
+  background: rgba(163, 67, 11, 0.08);
+}
+
+/* ---------- Vapor, light: sunrise instead of sunset ---------- */
+html[data-mode='light'][data-theme='vapor'] {
+  --color-bg: #fff5fb;
+  --color-surface: #ffffff;
+  --color-surface-2: #fbe9f6;
+  --color-ink: #24062f;
+  --color-ink-dim: #674474;
+  --color-accent: #b01c7b;
+  --color-accent-2: #00707f;
+  --color-line: rgba(176, 28, 123, 0.2);
+  --bg-image:
+    radial-gradient(ellipse at top, rgba(255, 110, 199, 0.16), transparent 60%),
+    radial-gradient(ellipse at bottom, rgba(0, 229, 255, 0.12), transparent 60%),
+    linear-gradient(180deg, #fff5fb 0%, #fbeaf7 50%, #fff5fb 100%);
+  --bg-overlay: none;
+  --topbar-strip: linear-gradient(90deg, #b01c7b 0%, #7a2bb0 50%, #00707f 100%);
+}
+html[data-mode='light'][data-theme='vapor'] .font-display {
+  background: linear-gradient(90deg, #b01c7b, #00707f);
+  -webkit-background-clip: text;
+  background-clip: text;
+  text-shadow: none;
+}
+html[data-mode='light'][data-theme='vapor'] .sidebar-active {
+  background: linear-gradient(90deg, rgba(176, 28, 123, 0.10), transparent);
+}
+
+/* ---------- Gray Disc, dark: the black console ---------- */
+html[data-mode='dark'][data-theme='playstation'] {
+  --color-bg: #1d1e23;
+  --color-surface: #26272d;
+  --color-surface-2: #2f3037;
+  --color-ink: #ececf1;
+  --color-ink-dim: #a4a6b3;
+  --color-accent: #86a2ff;
+  --color-accent-2: #ff6b82;
+  --color-line: rgba(255, 255, 255, 0.10);
+  --bg-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 80 80'><g fill='none' stroke='%23fff' stroke-opacity='0.04' stroke-width='1.5'><path d='M14 14 l8 8 M22 14 l-8 8'/><circle cx='60' cy='20' r='4'/><path d='M20 56 l4 -8 l4 8 z'/><rect x='54' y='54' width='8' height='8'/></g></svg>");
+}
+html[data-mode='dark'][data-theme='playstation'] aside .font-display {
+  color: var(--color-ink) !important;
+}
+html[data-mode='dark'][data-theme='playstation'] aside nav a:nth-child(1) span:first-child { color: var(--color-ink); }
+html[data-mode='dark'][data-theme='playstation'] aside nav a:nth-child(2) span:first-child { color: #86a2ff; }
+html[data-mode='dark'][data-theme='playstation'] aside nav a:nth-child(3) span:first-child { color: #ff6b82; }
+html[data-mode='dark'][data-theme='playstation'] aside nav a:nth-child(4) span:first-child { color: #5fd17a; }
+html[data-mode='dark'][data-theme='playstation'] aside nav a:nth-child(5) span:first-child { color: #d38ae0; }
+html[data-mode='dark'][data-theme='playstation'] .sidebar-active {
+  background: rgba(255, 255, 255, 0.05);
+}

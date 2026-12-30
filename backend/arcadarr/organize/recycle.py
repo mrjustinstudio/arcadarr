@@ -21,6 +21,8 @@ from pathlib import Path
 
 from ..config import settings
 from ..services import knobs
+from ..services.lifecycle import busy_work
+from ..words import tr
 
 log = logging.getLogger(__name__)
 
@@ -68,11 +70,56 @@ def sheet_members(sheet: Path) -> list[Path]:
     return out
 
 
-def _relative(path: Path) -> Path:
+def _folder(path: Path):
+    """The library folder ``path`` sits in (services/library_folders), or None."""
+    from ..db import SessionLocal
+    from ..services import library_folders
+
     try:
-        return path.resolve().relative_to(Path(settings.library_dir).resolve())
+        with SessionLocal() as s:
+            folders = library_folders.all_folders(s)
+            f = library_folders.folder_of(path, folders)
+            if f is not None:
+                s.expunge(f)
+            return f
+    except Exception:  # noqa: BLE001 - no database (a test, the CLI): no folder
+        return None
+
+
+def _relative(path: Path) -> Path:
+    """Where under the day's folder the file goes: its path inside its own
+    library folder (the file name for a file in no folder)."""
+    from ..services import library_folders
+
+    f = _folder(path)
+    root = library_folders.path_of(f) if f is not None else settings.library_dir
+    try:
+        # The written path first: a system folder linked to another drive
+        # keeps its place in the bin.
+        return Path(os.path.abspath(path)).relative_to(os.path.abspath(root))
+    except (ValueError, OSError, AttributeError, TypeError):
+        pass
+    try:
+        return path.resolve().relative_to(Path(root).resolve())
     except (ValueError, OSError, AttributeError, TypeError):
         return Path(path.name)
+
+
+class ReadOnlyFolder(OSError):
+    """The file is in a read-only library folder: Arcadarr never moves or
+    deletes anything there."""
+
+
+def _refuse_read_only(path: Path) -> None:
+    f = _folder(path)
+    if f is not None and f.read_only:
+        raise ReadOnlyFolder(
+            tr(
+                "{name} is in the read-only library folder “{name2}”, so it stays.",
+                name=path.name,
+                name2=f.name,
+            )
+        )
 
 
 def _free_name(dest: Path) -> Path:
@@ -111,8 +158,11 @@ def _log(root: Path, row: list) -> None:
         w.writerow(row)
 
 
-def recycle(path: Path | str, reason: str, *, keep: set[Path] | None = None) -> str:
+@busy_work("recycle bin")
+def recycle(path: Path | str, reason: str, *, keep: set[Path] | None = None, with_listed: bool = True) -> str:
     """Move a replaced ROM (and the files its sheet lists) to the recycle bin.
+    ``with_listed=False`` moves only ``path``, never the discs a .cue / .gdi /
+    .m3u lists (a companion file someone removes).
 
     Returns "recycled", "kept" (no recycle bin set: the file stays where it
     is) or "missing". Files in ``keep`` (e.g. the new copy) are never moved.
@@ -124,9 +174,10 @@ def recycle(path: Path | str, reason: str, *, keep: set[Path] | None = None) -> 
     root = bin_path()
     if root is None:
         return "kept"
+    _refuse_read_only(path)
     keep = {p.resolve() for p in (keep or set())}
     files = [path]
-    if path.suffix.lower() in SHEET_SUFFIXES:
+    if with_listed and path.suffix.lower() in SHEET_SUFFIXES:
         files += sheet_members(path)
     files = [f for f in files if f.resolve() not in keep]
     if not files:
@@ -179,7 +230,8 @@ def recycle(path: Path | str, reason: str, *, keep: set[Path] | None = None) -> 
     return "recycled"
 
 
-def remove(path: Path | str, reason: str) -> str:
+@busy_work("file removal")
+def remove(path: Path | str, reason: str, *, with_listed: bool = True) -> str:
     """Take a ROM out of the library on purpose (a copy reported as bad, with
     the admin's OK): to the recycle bin when one is set, else delete it, with
     the files its sheet lists. Returns "recycled", "deleted" or "missing".
@@ -187,10 +239,11 @@ def remove(path: Path | str, reason: str) -> str:
     path = Path(path)
     if not path.is_file():
         return "missing"
+    _refuse_read_only(path)
     if bin_path() is not None:
-        return recycle(path, reason)
+        return recycle(path, reason, with_listed=with_listed)
     files = [path]
-    if path.suffix.lower() in SHEET_SUFFIXES:
+    if with_listed and path.suffix.lower() in SHEET_SUFFIXES:
         files += sheet_members(path)
     for f in files:
         f.unlink(missing_ok=True)

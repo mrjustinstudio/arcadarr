@@ -357,3 +357,29 @@ describe('Settings → Metadata (Box art from IGDB)', () => {
     expect(within(panel).getByRole('button', { name: /Find box art/ }).disabled).toBe(true);
   });
 });
+
+
+describe('Settings → Indexers (Test checks what is typed)', () => {
+  it('sends the typed URL with the test, without saving first', async () => {
+    route('/api/federation/registry-url', { url: '', default: '' });
+    route('/api/indexers/test/prowlarr', { ok: true, message: 'Connected' });
+    render(
+      <MemoryRouter>
+        <Settings />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /^Indexers$/i }));
+    await screen.findByText(/Federated registry/i);
+    await new Promise((r) => setTimeout(r, 50)); // let the saved settings fill the form first
+    fireEvent.change(screen.getByPlaceholderText('http://prowlarr.local:9696'), {
+      target: { value: 'http://typed.example:9696' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Test connection' }));
+    expect(await screen.findByText('Connected')).toBeDefined();
+
+    const calls = fetch.mock.calls.map(([url, init]) => ({ url: String(url), init }));
+    const test = calls.find((c) => c.url.includes('/api/indexers/test/prowlarr'));
+    expect(JSON.parse(test.init.body).values['indexers.prowlarr.url']).toBe('http://typed.example:9696');
+    expect(calls.some((c) => c.url.startsWith('/api/settings') && c.init?.method === 'PUT')).toBe(false);
+  });
+});

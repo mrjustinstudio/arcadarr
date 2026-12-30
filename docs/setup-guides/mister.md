@@ -97,9 +97,13 @@ The MiSTer's SD card is the canonical store. Pick one:
 
 ```sh
 # Run from the Arcadarr host:
-rsync -av --delete /var/lib/arcadarr/library/ \
+rsync -av /var/lib/arcadarr/library/ \
   mister.local:/media/fat/games/
 ```
+
+This only adds and updates files: it never removes anything. A file already
+there with the same name, in the same folder, as one in the library is
+replaced by the library's copy.
 
 Arcadarr's flat folder layout makes the diff small. Schedule via
 cron or just run before play sessions.

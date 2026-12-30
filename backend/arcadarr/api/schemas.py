@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ..models import EditionSource, GameStatus, GrabStatus, VerificationStatus
 
@@ -31,6 +31,8 @@ class PlatformOut(_ORMBase):
     region_priority: list[str] = Field(default_factory=list)
     enabled: bool = True
     launch_command: str | None = None
+    # The library folder this system's new files go to (None: the default).
+    library_folder_id: int | None = None
 
 
 class PlatformWithCount(PlatformOut):
@@ -101,12 +103,22 @@ class GameOut(_ORMBase):
     mobygames_id: int | None = None
     screenscraper_id: int | None = None
     retroachievements_id: int | None = None
+    # The game's own library folder choice (None: its system's, then the
+    # default folder). See GET /api/library-folders.
+    library_folder_id: int | None = None
+
+
+class LibraryFolderRef(BaseModel):
+    id: int
+    name: str
 
 
 class GameDetail(GameOut):
     platform: PlatformOut
     editions: list[EditionOut] = Field(default_factory=list)
     grabs: list[GrabOut] = Field(default_factory=list)
+    # The library folder new files of this game go to.
+    library_folder: LibraryFolderRef | None = None
 
 
 class GameCreate(BaseModel):
@@ -120,17 +132,32 @@ class GameCreate(BaseModel):
     provider: str | None = None
     provider_id: str | None = None
     monitored: bool = True
+    # Optional: the library folder this game's files go to (its own choice).
+    library_folder_id: int | None = None
 
 
+def refuse_null(cls, value):
+    """For a PATCH field the database can't keep empty: leaving it out keeps
+    it as it is, and null is a 422, not a database error (a 500)."""
+    if value is None:
+        raise ValueError("can't be null; leave it out to keep it as it is")
+    return value
+
+
+# Lengths match the database columns: PostgreSQL refuses longer text (a 500).
 class GamePatch(BaseModel):
     monitored: bool | None = None
     field_locks: list[str] | None = None
-    title: str | None = None
-    publisher: str | None = None
-    developer: str | None = None
-    cover_url: str | None = None
-    description: str | None = None
+    title: str | None = Field(default=None, max_length=255)
+    publisher: str | None = Field(default=None, max_length=255)
+    developer: str | None = Field(default=None, max_length=255)
+    cover_url: str | None = Field(default=None, max_length=512)
+    description: str | None = Field(default=None, max_length=100_000)
     retroachievements_id: int | None = None
+    # null clears the game's own choice (it follows its system again).
+    library_folder_id: int | None = None
+
+    _not_null = field_validator("monitored", "title")(refuse_null)
 
 
 class GameCandidateOut(BaseModel):
@@ -164,6 +191,9 @@ class SettingsOut(BaseModel):
     string ``"***"`` if a value is set, ``null`` otherwise."""
 
     values: dict[str, Any]
+    # Keys an environment variable controls (key -> variable name). The
+    # value shown is the variable's, and PUT refuses to change them.
+    env_controlled: dict[str, str] = {}
 
 
 class SettingsPatch(BaseModel):
@@ -216,7 +246,7 @@ class QualityProfileCreate(BaseModel):
 
 
 class QualityProfilePatch(BaseModel):
-    name: str | None = None
+    name: str | None = Field(default=None, max_length=64)
     is_default: bool | None = None
     categories: list[str] | None = None
     region_order: list[str] | None = None
@@ -226,6 +256,17 @@ class QualityProfilePatch(BaseModel):
     cutoff: int | None = None
     reject_regex: list[str] | None = None
     prefer_regex: list[str] | None = None
+
+    _not_null = field_validator(
+        "name",
+        "is_default",
+        "require_verified",
+        "cutoff",
+        "categories",
+        "region_order",
+        "reject_regex",
+        "prefer_regex",
+    )(refuse_null)
 
 
 class IndexerStatusOut(BaseModel):

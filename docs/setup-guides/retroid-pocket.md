@@ -73,8 +73,12 @@ rsync diffs trivial.
 
 ```sh
 # On the Retroid (Termux):
-rsync -av --delete arcadarr.local:/library/ /storage/sdcard1/Roms/
+rsync -av arcadarr.local:/library/ /storage/sdcard1/Roms/
 ```
+
+This only adds and updates files: it never removes anything. A file already
+there with the same name, in the same folder, as one in the library is
+replaced by the library's copy.
 
 ## Recommended platforms
 

@@ -6,11 +6,13 @@ reset it via the ``reset_db`` fixture in ``tests/conftest.py``.
 ``init_db`` runs ``create_all`` and then ``_add_missing_columns`` —
 forward-only nullable column migration. It introspects each mapped
 table and ``ALTER TABLE ADD COLUMN``s any nullable column missing from
-the live schema. NOT NULL columns, type changes, and renames need
-explicit handling.
+the live schema. NOT NULL columns, type changes, and renames are
+numbered migrations in ``migrations.py``, which ``init_db`` runs last.
 """
 
 from __future__ import annotations
+
+from pathlib import Path
 
 from sqlalchemy import Engine, create_engine, inspect, text
 from sqlalchemy.orm import Session, sessionmaker
@@ -80,11 +82,107 @@ def reset_engine() -> None:
 
 
 def init_db() -> None:
-    """Create tables if missing, then apply forward-only column migration."""
+    """Bring the database up to date: create missing tables, add missing
+    nullable columns and indexes, then run pending numbered migrations
+    (migrations.py). Refuses a database made by a newer Arcadarr."""
+    from . import migrations
+
     engine = get_engine()
-    Base.metadata.create_all(engine)
-    _add_missing_columns(engine)
-    _add_missing_indexes(engine)
+    # Check before touching anything, so a newer database is left as it is.
+    version = migrations.current_version(engine)
+    migrations.check_not_newer(version)
+    backup_name = _backup_before_upgrade(engine, version)
+    try:
+        Base.metadata.create_all(engine)
+        _add_missing_columns(engine)
+        _add_missing_indexes(engine)
+        migrations.run(engine)
+    except Exception as exc:
+        if backup_name is None:
+            raise
+        failed = migrations.UpgradeFailedError(
+            f"The upgrade stopped with: {exc}. The database from before is saved as "
+            f"{backup_name} in the backups folder."
+        )
+        failed.backup_name = backup_name
+        raise failed from exc
+    _record_version(engine)
+
+
+# The Arcadarr version that last opened the database, so the next start
+# can tell an upgrade apart from a restart.
+LAST_VERSION_KEY = "app.last_version"
+
+
+def _has_data(engine: Engine) -> bool:
+    """An existing Arcadarr database, as opposed to a brand-new one."""
+    return inspect(engine).has_table("game")
+
+
+def _stored_version(engine: Engine) -> str | None:
+    if not inspect(engine).has_table("setting"):
+        return None
+    with engine.connect() as conn:
+        return conn.execute(
+            text("SELECT value FROM setting WHERE key = :k"), {"k": LAST_VERSION_KEY}
+        ).scalar()
+
+
+def _record_version(engine: Engine) -> None:
+    from . import __version__
+
+    if _stored_version(engine) == __version__:
+        return
+    from . import runtime_config
+
+    runtime_config.set_value(LAST_VERSION_KEY, __version__)
+
+
+def _backup_before_upgrade(engine: Engine, version: int) -> str | None:
+    """Back up an existing database before this version changes it: when
+    numbered migrations are pending, or another Arcadarr version opened it
+    last (that version's columns and indexes may be added). Returns the
+    backup's name, or None when there was nothing to back up. Raises
+    ``UpgradeBackupError`` when the backup fails, before anything changed."""
+    from . import __version__, migrations
+
+    if not _has_data(engine):
+        return None
+    last = _stored_version(engine)
+    if version >= migrations.latest_version() and last == __version__:
+        return None
+    from .services import backup
+
+    # A start that failed part way never records the new version, so the
+    # next start would back up the half-upgraded database. Keep the copy
+    # from the first attempt instead: it's the one to go back to, and
+    # fresh copies would push it out of the kept three.
+    earlier = backup.find_before_upgrade(last or "", __version__)
+    if earlier is not None:
+        import logging
+
+        logging.getLogger("arcadarr").info("Already backed up before this upgrade: %s", earlier)
+        return earlier
+    try:
+        summary = backup.run_backup(before_upgrade_from=last or "")
+    except Exception as exc:  # disk full, folder not writable, a damaged file
+        raise migrations.UpgradeBackupError(
+            f"The backup failed with: {exc}. Nothing in the database was changed."
+        ) from exc
+    if summary.get("skipped"):
+        # An external database (Postgres): its own dump tools back it up.
+        import logging
+
+        logging.getLogger("arcadarr").warning(
+            "Upgrading the database without a backup: %s. Back it up with its own tools.",
+            summary.get("skip_reason") or "no database file",
+        )
+        return None
+    name = Path(summary["path"]).name
+    import logging
+
+    logging.getLogger("arcadarr").info("Backed up the database before upgrading it: %s", name)
+    return name
 
 
 def _quote(engine: Engine, identifier: str) -> str:

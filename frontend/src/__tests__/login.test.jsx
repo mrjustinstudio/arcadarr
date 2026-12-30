@@ -111,7 +111,8 @@ describe('signing in', () => {
     openApp('/games');
     await signIn(PASSWORD);
     await waitFor(() => expect(where()).toBe('/games'));
-    fireEvent.click(screen.getAllByRole('button', { name: 'Sign out' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Account' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
     await waitFor(() => expect(where()).toBe('/login'));
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(where()).toBe('/login');

@@ -14,6 +14,7 @@ from typing import Any
 import httpx
 
 from .. import runtime_config
+from ..words import tr
 
 URL_KEY = "indexers.prowlarr.url"
 KEY_KEY = "indexers.prowlarr.api_key"
@@ -62,13 +63,13 @@ class ProwlarrIndexer:
         try:
             data = self._get("/api/v1/system/status")
             version = (data or {}).get("version", "?")
-            return True, f"Connected to Prowlarr {version}."
+            return True, tr("Connected to Prowlarr {version}.", version=version)
         except httpx.HTTPStatusError as e:
-            return False, f"HTTP {e.response.status_code} from Prowlarr."
+            return False, tr("HTTP {status_code} from Prowlarr.", status_code=e.response.status_code)
         except httpx.HTTPError as e:
-            return False, f"Network error: {e!s}"
+            return False, tr("Network error: {e}", e=e)
         except Exception as e:  # pragma: no cover
-            return False, f"Unexpected error: {e!s}"
+            return False, tr("Unexpected error: {e}", e=e)
 
     def search(
         self,

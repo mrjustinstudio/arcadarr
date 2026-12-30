@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { getJSON, postJSON } from '../api.js';
+import { imageSrc } from '../base.js';
+import { t } from '../i18n.js';
 import { nothingFor, onceShown } from '../searching.js';
 import { GreyRows, SearchSays, Working } from './Searching.jsx';
 
@@ -87,7 +89,7 @@ export default function GlobalSearch() {
         value={q}
         onChange={(e) => { setQ(e.target.value); setOpen(true); }}
         onFocus={() => setOpen(true)}
-        placeholder="Search library or metadata…"
+        placeholder={t('Search library or metadata…')}
         className="w-full px-3 py-1.5 text-sm rounded-sm surface-2 outline-hidden focus:ring-2"
         style={{ color: 'var(--color-ink)' }}
       />
@@ -105,7 +107,7 @@ export default function GlobalSearch() {
           <SearchSays searching={loading ? asked : null} words={asked} className="px-3 pb-2" />
           {loading && <GreyRows cover />}
           {error && (
-            <div className="px-3 py-2 font-mono text-xs" style={{ color: '#ef4444' }}>
+            <div className="px-3 py-2 font-mono text-xs" style={{ color: 'var(--color-bad)' }}>
               {String(error.message ?? error)}
             </div>
           )}
@@ -113,13 +115,13 @@ export default function GlobalSearch() {
             <div className="px-3 py-2 font-mono text-xs"
                  style={{ color: 'var(--color-ink-dim)' }}>
               <p className="wrap-anywhere">{nothingFor(asked)}</p>
-              <p className="mt-1">Configure a metadata provider in Settings to search externally.</p>
+              <p className="mt-1">{t('Configure a metadata provider in Settings to search externally.')}</p>
             </div>
           )}
 
           {!loading && results.library?.length > 0 && (
             <>
-              <Heading>In your library</Heading>
+              <Heading>{t('In your library')}</Heading>
               {results.library.map((g) => (
                 <button
                   key={`lib-${g.id}`}
@@ -130,7 +132,7 @@ export default function GlobalSearch() {
                   <span className="font-display text-sm">{g.title}</span>
                   <span className="ml-auto font-mono text-[10px] uppercase tracking-wider"
                         style={{ color: 'var(--color-ink-dim)' }}>
-                    Open
+                    {t('Open')}
                   </span>
                 </button>
               ))}
@@ -139,7 +141,7 @@ export default function GlobalSearch() {
 
           {!loading && results.candidates?.length > 0 && (
             <>
-              <Heading>From metadata providers</Heading>
+              <Heading>{t('From metadata providers')}</Heading>
               {results.candidates.map((c) => {
                 const id = `${c.provider}:${c.provider_id}`;
                 return (
@@ -147,11 +149,11 @@ export default function GlobalSearch() {
                     key={id}
                     onClick={() => addCandidate(c)}
                     disabled={adding === id}
-                    className="w-full text-left px-3 py-2 hover:opacity-90 flex items-center gap-3 disabled:opacity-50"
+                    className="admin-only w-full text-left px-3 py-2 hover:opacity-90 flex items-center gap-3 disabled:opacity-50"
                     style={{ borderTop: '1px solid var(--color-line)' }}
                   >
                     {c.cover_url && (
-                      <img src={c.cover_url} alt="" className="w-8 h-10 object-cover rounded-sm" />
+                      <img src={imageSrc(c.cover_url)} alt="" className="w-8 h-10 object-cover rounded-sm" />
                     )}
                     <div className="min-w-0 flex-1">
                       <div className="font-display text-sm truncate">{c.title}</div>
@@ -164,7 +166,7 @@ export default function GlobalSearch() {
                     </div>
                     <span className="font-mono text-[10px] uppercase tracking-wider"
                           style={{ color: 'var(--color-accent)' }}>
-                      {adding === id ? 'Adding…' : '+ Add'}
+                      {adding === id ? t('Adding…') : t('+ Add')}
                     </span>
                   </button>
                 );

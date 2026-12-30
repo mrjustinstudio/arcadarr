@@ -1,11 +1,15 @@
+import { CalendarDays, Download, Eye, Link2 } from 'lucide-react';
+import PageToolbar, { MenuRadio, ToolbarButton, ToolbarMenu } from '../components/PageToolbar.jsx';
 import { useState } from 'react';
 import { useFetch } from '../useFetch.js';
-import EmptyState, { ErrorState, LoadingShimmer } from '../components/EmptyState.jsx';
+import EmptyState, { ErrorState, InlinePlaceholder, LoadingShimmer } from '../components/EmptyState.jsx';
 import PlatformBadge from '../components/PlatformBadge.jsx';
+import { withBase } from '../base.js';
+import { t, tp } from '../i18n.js';
 
 function feedUrl() {
   if (typeof window === 'undefined') return '/api/calendar/feed.ics';
-  return `${window.location.origin}/api/calendar/feed.ics`;
+  return `${window.location.origin}${withBase('/api/calendar/feed.ics')}`;
 }
 
 export default function Calendar() {
@@ -25,46 +29,47 @@ export default function Calendar() {
     <div>
       <div className="flex items-end justify-between mb-4 gap-3 flex-wrap">
         <div>
-          <h1 className="font-display text-2xl tracking-wider">Calendar</h1>
+          <h1 className="font-display text-2xl tracking-wider">{t('Calendar')}</h1>
           <p className="font-mono text-xs mt-1" style={{ color: 'var(--color-ink-dim)' }}>
-            {loading ? 'Loading…' : `${list.length} entries · next ${days} days`}
+            {loading ? (
+              <InlinePlaceholder />
+            ) : (
+              tp(list.length, '{n} entry · next {days} days', '{n} entries · next {days} days', { days })
+            )}
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <select
-            value={days}
-            onChange={(e) => setDays(Number(e.target.value))}
-            className="px-2 py-1.5 text-xs font-mono rounded-sm surface-2"
-            style={{ color: 'var(--color-ink)' }}
-          >
-            <option value={30}>30 days</option>
-            <option value={90}>90 days</option>
-            <option value={180}>6 months</option>
-            <option value={365}>1 year</option>
-          </select>
-          <button
-            onClick={copyFeed}
-            className="px-3 py-1.5 rounded-sm text-xs font-mono uppercase tracking-wider surface-2"
-            title={feedUrl()}
-          >
-            {copied ? 'Copied' : 'Copy ICS link'}
-          </button>
-          <a
-            href="/api/calendar/feed.ics"
-            className="px-3 py-1.5 rounded-sm text-xs font-mono uppercase tracking-wider surface-2"
-          >
-            Download
-          </a>
-        </div>
       </div>
+      <PageToolbar
+        label={t('Calendar')}
+        actions={
+          <>
+            <ToolbarButton
+              icon={Link2}
+              label={copied ? t('Copied') : t('Copy link')}
+              title={t('Copy the calendar feed link: {url}', { url: feedUrl() })}
+              onClick={copyFeed}
+            />
+            <a href={withBase('/api/calendar/feed.ics')} className="toolbar-button" download>
+              <Download size={18} aria-hidden="true" />
+              <span>{t('Download')}</span>
+            </a>
+          </>
+        }
+      >
+        <ToolbarMenu icon={Eye} label={t('View')}>
+          {[[30, t('Next 30 days')], [90, t('Next 90 days')], [180, t('Next 6 months')], [365, t('Next 1 year')]].map(([n, label]) => (
+            <MenuRadio key={n} checked={days === n} onSelect={() => setDays(n)}>{label}</MenuRadio>
+          ))}
+        </ToolbarMenu>
+      </PageToolbar>
 
       {error && <ErrorState error={error} onRetry={refetch} />}
       {!error && loading && !data && <LoadingShimmer />}
       {!error && !loading && list.length === 0 && (
         <EmptyState
-          icon="△"
-          title="Nothing on the calendar"
-          hint="Games appear here once their release_date is populated by metadata. Add games via the search bar to start filling in your library."
+          icon={<CalendarDays size={32} />}
+          title={t('Nothing on the calendar')}
+          hint={t('Games appear here once their release_date is populated by metadata. Add games via the search bar to start filling in your library.')}
         />
       )}
 

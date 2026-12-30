@@ -14,6 +14,7 @@ from typing import Any
 import httpx
 
 from .. import runtime_config
+from ..words import tr
 from .base import DownloadJob
 
 URL_KEY = "download_clients.deluge.url"
@@ -90,11 +91,11 @@ class DelugeClient:
         try:
             self._login()
             version = self._rpc("daemon.info") or "?"
-            return True, f"Connected to Deluge {version}."
+            return True, tr("Connected to Deluge {version}.", version=version)
         except httpx.HTTPError as e:
-            return False, f"Network error: {e!s}"
+            return False, tr("Network error: {e}", e=e)
         except Exception as e:  # pragma: no cover
-            return False, f"Unexpected error: {e!s}"
+            return False, tr("Unexpected error: {e}", e=e)
 
     def add(self, magnet_or_url: str, *, category: str = "arcadarr") -> str | None:
         if magnet_or_url.startswith("magnet:"):

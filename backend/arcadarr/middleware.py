@@ -25,6 +25,8 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp
 
+from .words import tr
+
 logger = logging.getLogger("arcadarr.access")
 
 
@@ -136,7 +138,9 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 
         if _os.environ.get("ARCADARR_DISABLE_RATE_LIMIT") == "1":
             return await call_next(request)
-        path = request.url.path
+        from . import url_base
+
+        path = url_base.route_path(request)
         if path in _EXEMPT_EXACT or any(path.startswith(p) for p in _EXEMPT_PREFIXES):
             return await call_next(request)
         if request.method == "GET" and _EXEMPT_GET.match(path):
@@ -146,7 +150,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         if not ok:
             retry_header = "60" if retry_after == float("inf") else str(int(retry_after) + 1)
             response = JSONResponse(
-                {"detail": "Too many requests"},
+                {"detail": tr("Too many requests")},
                 status_code=429,
                 headers={
                     "Retry-After": retry_header,
@@ -172,17 +176,80 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 
 # Tight CSP: same-origin only. The fonts ship in the frontend bundle
 # (no Google Fonts), which is hashed, so a strict default-src 'self'
-# is fine.
+# is fine. No inline scripts or styles: React sets styles through the DOM,
+# which a CSP allows, and the start-problem page sends its own CSP.
+# Covers from the metadata sites come through Arcadarr (/api/covers), so
+# pictures load only from here.
 _DEFAULT_CSP = (
     "default-src 'self'; "
-    "img-src 'self' data: https:; "
-    "style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: blob:; "
+    "style-src 'self'; "
     "font-src 'self' data:; "
     "script-src 'self'; "
     "connect-src 'self' ws: wss:; "
+    "object-src 'none'; "
+    "form-action 'self'; "
     "frame-ancestors 'none'; "
     "base-uri 'self'"
 )
+
+# Browser features no page here uses are off. Copying to the clipboard (the
+# launch command, the calendar feed address) and full screen are only for
+# this site. Only names browsers know: an unknown one is a console error.
+PERMISSIONS_POLICY = ", ".join(
+    [
+        *(
+            f"{name}=()"
+            for name in (
+                "accelerometer",
+                "autoplay",
+                "bluetooth",
+                "camera",
+                "display-capture",
+                "encrypted-media",
+                "geolocation",
+                "gyroscope",
+                "hid",
+                "idle-detection",
+                "magnetometer",
+                "microphone",
+                "midi",
+                "payment",
+                "picture-in-picture",
+                "publickey-credentials-get",
+                "screen-wake-lock",
+                "serial",
+                "usb",
+                "xr-spatial-tracking",
+            )
+        ),
+        "clipboard-write=(self)",
+        "fullscreen=(self)",
+    ]
+)
+
+
+class WebFilesGZip:
+    """Compresses the web pages and their scripts and styles (the main script
+    shrinks to about a third), for a browser that asks for it. API answers and
+    the event socket are left alone, so a key or cookie is never compressed
+    beside text a visitor chose; pictures are already compressed and
+    Starlette skips them. From The Vault."""
+
+    def __init__(self, app) -> None:
+        from starlette.middleware.gzip import GZipMiddleware
+
+        self.app = app
+        self.gzip = GZipMiddleware(app, minimum_size=1024)
+
+    async def __call__(self, scope, receive, send) -> None:
+        from starlette._utils import get_route_path
+
+        path = get_route_path(scope) if scope["type"] == "http" else ""
+        if scope["type"] == "http" and not path.startswith(("/api/", "/ws/")):
+            await self.gzip(scope, receive, send)
+        else:
+            await self.app(scope, receive, send)
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
@@ -199,8 +266,10 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "no-referrer")
-        response.headers.setdefault(
-            "Permissions-Policy",
-            "camera=(), microphone=(), geolocation=(), payment=()",
-        )
+        response.headers.setdefault("Permissions-Policy", PERMISSIONS_POLICY)
+        # Everything comes from this server, so the page can be kept apart
+        # from other sites' windows and refuse their files.
+        response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+        response.headers.setdefault("Cross-Origin-Embedder-Policy", "require-corp")
+        response.headers.setdefault("Cross-Origin-Resource-Policy", "same-origin")
         return response

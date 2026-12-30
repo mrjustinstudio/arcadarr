@@ -21,6 +21,7 @@ from typing import Any
 import httpx
 
 from .. import runtime_config
+from ..words import tr
 from .base import ImportListError, get_json, normalise_entries
 
 URL_KEY = "import_lists.custom.url"
@@ -49,7 +50,7 @@ class CustomList:
 
     def fetch(self) -> list[dict[str, Any]]:
         if not self.url.lower().startswith(("http://", "https://")):
-            raise ImportListError("The list URL must start with http:// or https://")
+            raise ImportListError(tr("The list URL must start with http:// or https://"))
         headers = {"Accept": "application/json"}
         if self.auth_header:
             headers["Authorization"] = self.auth_header

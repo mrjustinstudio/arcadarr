@@ -14,6 +14,7 @@ from email.message import EmailMessage
 from typing import Any
 
 from .. import runtime_config
+from ..words import tr
 from .base import render_default_text
 
 HOST_KEY = "notifications.smtp.host"
@@ -108,6 +109,6 @@ class SMTPChannel:
     def test(self) -> tuple[bool, str]:
         try:
             self.send("test", {"title": "Arcadarr", "message": "Test from Settings."})
-            return True, f"Sent test email to {self.to_addr}."
+            return True, tr("Sent test email to {to_addr}.", to_addr=self.to_addr)
         except Exception as e:
-            return False, f"SMTP error: {e!s}"
+            return False, tr("SMTP error: {e}", e=e)

@@ -41,6 +41,7 @@ from ..config import settings
 from ..db import SessionLocal
 from ..metadata.igdb import IGDB_PLATFORMS, IGDBProvider
 from ..models import Edition, Game, Platform, PlatformCategory
+from ..words import tr
 from . import covers, local_media, name_match
 
 log = logging.getLogger(__name__)
@@ -421,7 +422,7 @@ def run(retry: bool = False, provider: IGDBProvider | None = None) -> dict[str, 
     provider = provider or IGDBProvider.from_config()
     if provider is None:
         _state["running"] = False
-        raise NotReady("Add an IGDB Client ID and Client secret in Settings > Metadata first.")
+        raise NotReady(tr("Add an IGDB Client ID and Client secret in Settings > Metadata first."))
     if not _lock.acquire(blocking=False):
         return dict(_state)
     report = _Report()

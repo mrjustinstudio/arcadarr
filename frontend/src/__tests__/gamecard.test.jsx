@@ -64,7 +64,8 @@ describe('game card box art', () => {
     const url = 'https://images.igdb.com/x.jpg';
     const { container } = card({ cover_url: url, cover: url, has_cover: true });
     fireEvent.error(container.querySelector('img'));
-    expect(container.querySelector('img').getAttribute('src')).toBe(url);
+    // The one online comes through Arcadarr, never straight from the site.
+    expect(container.querySelector('img').getAttribute('src')).toBe(`/api/covers?url=${encodeURIComponent(url)}`);
     fireEvent.error(container.querySelector('img'));
     expect(container.querySelector('img')).toBeNull();
     expect(screen.getByTestId('cover-placeholder').textContent).toContain('Super Metroid');

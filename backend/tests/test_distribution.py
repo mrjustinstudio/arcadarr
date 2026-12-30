@@ -170,7 +170,19 @@ def test_release_workflow_yaml_valid():
     triggers = workflow.get("on") or workflow.get(True)
     assert triggers is not None
     jobs = workflow["jobs"]
-    expected = {"docker", "manifest", "sdist", "homebrew", "helm", "manifests", "verify"}
+    expected = {
+        "check",
+        "test",
+        "docker",
+        "manifest",
+        "github-release",
+        "sdist",
+        "homebrew",
+        "helm",
+        "manifests",
+        "verify",
+        "smoke-install",
+    }
     assert expected.issubset(jobs.keys())
 
 
@@ -191,10 +203,12 @@ def test_homebrew_template_has_no_placeholder_resources():
 def test_release_builds_nothing_before_tests_and_version_check():
     workflow = yaml.safe_load((WORKFLOWS_DIR / "release.yml").read_text())
     jobs = workflow["jobs"]
-    assert jobs["tests"]["uses"] == "./.github/workflows/test.yml"
-    for name in ("docker", "sdist", "helm"):
-        needs = jobs[name]["needs"]
-        assert "tests" in needs and "version" in needs, name
+    assert jobs["test"]["uses"] == "./.github/workflows/test.yml"
+    assert jobs["docker"]["needs"] == ["check", "test"]
+    # Everything else waits for the GitHub release, which waits for the
+    # signed image, which waits for the tests.
+    for name in ("sdist", "helm", "manifests"):
+        assert "github-release" in jobs[name]["needs"], name
     steps = " ".join(str(s.get("run", "")) for s in jobs["sdist"]["steps"])
     assert "npm run build" in steps
     assert "static/index.html" in steps
@@ -254,40 +268,79 @@ def test_public_tree_keeps_executable_bits(tmp_path):
     assert executables("-C", str(out), "ls-tree", "-r", "HEAD") == want
 
 
-def test_prerelease_tags_never_become_latest():
-    # v1.0.0-rc1 is a pre-release: no :latest image, a GitHub release marked
-    # pre-release. Anything without a hyphen is a full release marked Latest.
-    text = (WORKFLOWS_DIR / "release.yml").read_text()
-    workflow = yaml.safe_load(text)
-    releases = [
-        step
-        for job in workflow["jobs"].values()
-        for step in job.get("steps", [])
-        if str(step.get("uses", "")).startswith("softprops/action-gh-release")
-    ]
-    assert len(releases) == 3
-    for step in releases:
-        assert step["with"]["prerelease"] == "${{ contains(github.ref_name, '-') }}"
-        assert step["with"]["make_latest"] == "${{ !contains(github.ref_name, '-') }}"
-    run = " ".join(str(s.get("run", "")) for s in workflow["jobs"]["manifest"]["steps"])
-    assert ":latest" in run
-    assert "*-*)" in run  # the hyphen case leaves :latest out
-
-
 def test_prerelease_tags_leave_homebrew_and_helm_alone():
     # A pre-release must not move the Homebrew formula or the Helm chart
-    # index, the same as :latest. The helm job itself still runs (verify and
-    # smoke-install need it); only its gh-pages publish is skipped.
+    # index, the same as :latest; an older fix doesn't move the formula
+    # either. The helm job itself still runs (verify and smoke-install need
+    # it); only its index step is skipped.
     workflow = yaml.safe_load((WORKFLOWS_DIR / "release.yml").read_text())
     jobs = workflow["jobs"]
-    rule = "${{ !contains(github.ref_name, '-') }}"
-    assert jobs["homebrew"]["if"] == rule
+    assert jobs["homebrew"]["if"] == (
+        "${{ needs.check.outputs.final == 'true' && contains(needs.manifest.outputs.tags, 'latest') }}"
+    )
     assert "if" not in jobs["helm"]
-    pages = [
-        s
-        for s in jobs["helm"]["steps"]
-        if str(s.get("uses", "")).startswith("peaceiris/actions-gh-pages")
-    ]
-    assert len(pages) == 1 and pages[0]["if"] == rule
+    index = [s for s in jobs["helm"]["steps"] if s.get("name") == "Add it to the chart index"]
+    assert len(index) == 1 and index[0]["if"] == "${{ needs.check.outputs.final == 'true' }}"
     script = (REPO_ROOT / "scripts" / "verify-release.sh").read_text()
     assert "is a pre-release" in script  # verify skips the formula check
+
+
+def test_a_beta_finds_its_python_package():
+    # Python writes 0.12.0-beta.1 as 0.12.0b1, so the package's file name
+    # comes from the build, and verify-release turns the tag into it.
+    workflow = yaml.safe_load((WORKFLOWS_DIR / "release.yml").read_text())
+    jobs = workflow["jobs"]
+    assert jobs["smoke-install"]["env"]["FILENAME"] == "${{ needs.sdist.outputs.filename }}"
+    run = " ".join(str(s.get("run", "")) for s in jobs["smoke-install"]["steps"])
+    assert '--pattern "${FILENAME}"' in run
+    assert 'arcadarr.__version__ == "${VERSION}"' in run
+    script = (REPO_ROOT / "scripts" / "verify-release.sh").read_text()
+    line = next(ln for ln in script.splitlines() if ln.startswith("SDIST_VERSION="))
+    expr = line.split("sed -E ", 1)[1].split(")", 1)[0].strip("'")
+    import re
+
+    def sdist(version: str) -> str:
+        out = version
+        for part in expr.split("; "):
+            _, pat, rep, _ = part.split("/")
+            out = re.sub(pat, rep, out, count=1)
+        return out
+
+    assert sdist("0.12.0-beta.1") == "0.12.0b1"
+    assert sdist("0.12.0-rc.2") == "0.12.0rc2"
+    assert sdist("0.12.0-alpha.3") == "0.12.0a3"
+    assert sdist("0.12.0") == "0.12.0"
+
+
+def test_dist_files_name_versions_without_a_v():
+    # Image tags have no "v", and Umbrel's file has no made-up digest: the
+    # release stamps the real one.
+    compose = (DIST_DIR / "umbrel/arcadarr/docker-compose.yml").read_text()
+    assert "arcadarr:v" not in compose and "0" * 64 not in compose
+    for f in ("casaos/arcadarr.yml", "unraid/arcadarr.xml", "helm/arcadarr/values.yaml"):
+        assert "arcadarr:v" not in (DIST_DIR / f).read_text(), f
+
+
+def test_icons_follow_light_and_dark():
+    public = REPO_ROOT / "frontend" / "public"
+    favicon = (public / "favicon.svg").read_text()
+    assert "prefers-color-scheme: dark" in favicon
+    for name in (
+        "icon-light.svg",
+        "icon-dark.svg",
+        "icon-light-192.png",
+        "icon-light-512.png",
+        "icon-dark-192.png",
+        "icon-dark-512.png",
+        "maskable-512.png",
+        "apple-touch-icon.png",
+    ):
+        assert (public / "icons" / name).is_file(), name
+    html = (REPO_ROOT / "frontend" / "index.html").read_text()
+    assert 'href="/icons/icon-light.svg" media="(prefers-color-scheme: light)"' in html
+    assert 'href="/icons/icon-dark.svg" media="(prefers-color-scheme: dark)"' in html
+    import json
+
+    manifest = json.loads((public / "manifest.webmanifest").read_text(encoding="utf-8"))
+    purposes = {i["purpose"] for i in manifest["icons"]}
+    assert {"any", "maskable"} <= purposes

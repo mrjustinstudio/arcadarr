@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from ..db import SessionLocal
 from ..models import DiscoveredCandidate, Game, Platform
 from ..services import covers
+from ..words import tr
 
 router = APIRouter(prefix="/api/discover", tags=["discover"])
 
@@ -79,7 +80,7 @@ def list_discoveries(
 def dismiss(discover_id: int, s: Session = Depends(_session)) -> DiscoverItem:
     row = s.get(DiscoveredCandidate, discover_id)
     if row is None:
-        raise HTTPException(status_code=404, detail="Not found")
+        raise HTTPException(status_code=404, detail=tr("Not found"))
     row.dismissed = True
     s.commit()
     s.refresh(row)
@@ -90,7 +91,7 @@ def dismiss(discover_id: int, s: Session = Depends(_session)) -> DiscoverItem:
 def restore(discover_id: int, s: Session = Depends(_session)) -> DiscoverItem:
     row = s.get(DiscoveredCandidate, discover_id)
     if row is None:
-        raise HTTPException(status_code=404, detail="Not found")
+        raise HTTPException(status_code=404, detail=tr("Not found"))
     row.dismissed = False
     s.commit()
     s.refresh(row)
@@ -108,18 +109,20 @@ def add_to_library(
     discovery row stored if the provider is unreachable."""
     row = s.get(DiscoveredCandidate, discover_id)
     if row is None:
-        raise HTTPException(status_code=404, detail="Not found")
+        raise HTTPException(status_code=404, detail=tr("Not found"))
     if row.added_game_id is not None:
         return _to_item(row)
     if not row.platform_slug:
         raise HTTPException(
             status_code=400,
-            detail="Discovery has no platform_slug — pick the platform manually via search.",
+            detail=tr("Discovery has no platform_slug — pick the platform manually via search."),
         )
 
     platform = s.scalar(select(Platform).where(Platform.slug == row.platform_slug))
     if platform is None:
-        raise HTTPException(status_code=400, detail=f"Unknown platform: {row.platform_slug}")
+        raise HTTPException(
+            status_code=400, detail=tr("Unknown platform: {platform_slug}", platform_slug=row.platform_slug)
+        )
 
     # Try a fresh fetch first; fall back to the stored discovery fields.
     fresh_fields = {

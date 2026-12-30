@@ -12,6 +12,7 @@ from typing import Any
 import httpx
 
 from .. import runtime_config
+from ..words import tr
 from .base import PROBLEM_EVENTS, event_title, render_default_text, test_send
 
 KEY_KEY = "notifications.pushsafer.private_key"
@@ -51,7 +52,7 @@ class PushsaferChannel:
             res.raise_for_status()
             data = res.json() if res.content else {}
         if str(data.get("status")) != "1":
-            raise httpx.HTTPError(f"Pushsafer: {data.get('error', 'refused')}")
+            raise httpx.HTTPError(tr("Pushsafer: {value}", value=data.get("error", "refused")))
         return True
 
     def test(self) -> tuple[bool, str]:

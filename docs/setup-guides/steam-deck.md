@@ -60,10 +60,14 @@ the Deck needs a way to see the same library:
 
 ```sh
 # On the Deck (Konsole, Desktop Mode):
-rsync -av --delete \
+rsync -av \
   arcadarr.local:/var/lib/arcadarr/library/ \
   /run/media/deck/<sd-label>/Emulation/roms/
 ```
+
+This only adds and updates files: it never removes anything. A file already
+there with the same name, in the same folder, as one in the library is
+replaced by the library's copy.
 
 Run this manually or as a Konsole script bound to a Steam shortcut.
 The Deck plays from local SD reads — no network dependency in

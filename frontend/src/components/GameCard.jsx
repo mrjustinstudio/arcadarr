@@ -1,9 +1,12 @@
+import { Bookmark, BookmarkCheck } from 'lucide-react';
 import { useState } from 'react';
 
 import CoverPlaceholder from './CoverPlaceholder.jsx';
 import DiscBadge from './DiscBadge.jsx';
 import PlatformBadge from './PlatformBadge.jsx';
 import VerificationBadge from './VerificationBadge.jsx';
+import { imageSrc, withBase } from '../base.js';
+import { t } from '../i18n.js';
 
 export default function GameCard({
   game,
@@ -26,10 +29,10 @@ export default function GameCard({
   }
 
   // A cover that won't load gets the placeholder too.
-  const local = game.id && (game.cover_url || game.has_cover) ? `/api/games/${game.id}/cover` : null;
+  const local = game.id && (game.cover_url || game.has_cover) ? withBase(`/api/games/${game.id}/cover`) : null;
   const [broken, setBroken] = useState([]);
-  const src = [local, game.cover].find((s) => s && !broken.includes(s));
-  const shot = game.id && game.has_screenshot ? `/api/games/${game.id}/screenshot` : null;
+  const src = [local, imageSrc(game.cover)].find((s) => s && !broken.includes(s));
+  const shot = game.id && game.has_screenshot ? withBase(`/api/games/${game.id}/screenshot`) : null;
 
   return (
     <div
@@ -49,7 +52,7 @@ export default function GameCard({
             type="checkbox"
             checked={selected}
             onChange={() => onToggleSelect?.(game)}
-            aria-label={`Select ${game.title}`}
+            aria-label={t('Select {title}', { title: game.title })}
           />
         </label>
       )}
@@ -88,11 +91,19 @@ export default function GameCard({
           </span>
           <button
             onClick={() => onToggleMonitor?.(game)}
-            className="text-base leading-none"
-            title={game.monitored ? 'Monitored' : 'Not monitored'}
+            className="admin-only text-base leading-none"
+            title={game.monitored ? t('Monitored') : t('Not monitored')}
+            aria-label={
+              game.monitored
+                ? t('Stop monitoring {title}', { title: game.title })
+                : t('Monitor {title}', { title: game.title })
+            }
+            aria-pressed={Boolean(game.monitored)}
             style={{ color: game.monitored ? 'var(--color-accent)' : 'var(--color-ink-dim)' }}
           >
-            {game.monitored ? '★' : '☆'}
+            {game.monitored
+              ? <BookmarkCheck size={16} fill="currentColor" stroke="var(--color-bg)" aria-hidden="true" />
+              : <Bookmark size={16} aria-hidden="true" />}
           </button>
         </div>
         <div className="font-display text-sm leading-tight line-clamp-2" title={game.title}>

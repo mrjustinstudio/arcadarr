@@ -27,6 +27,9 @@ from sqlalchemy.orm import Session
 from ..config import settings
 from ..db import SessionLocal
 from ..models import Artwork, CompanionFile, Edition, Game, Release
+from ..organize import recycle
+from ..services import library_folders
+from ..words import tr
 
 router = APIRouter(tags=["extras"])
 
@@ -102,7 +105,7 @@ class ReleaseOut(BaseModel):
 @router.get("/api/games/{game_id}/releases", response_model=list[ReleaseOut])
 def list_releases(game_id: int, s: Session = Depends(_session)) -> list[ReleaseOut]:
     if s.get(Game, game_id) is None:
-        raise HTTPException(status_code=404, detail="Game not found")
+        raise HTTPException(status_code=404, detail=tr("Game not found"))
     rows = s.scalars(select(Release).where(Release.game_id == game_id).order_by(Release.id)).all()
     out = []
     for r in rows:
@@ -130,7 +133,7 @@ def list_releases(game_id: int, s: Session = Depends(_session)) -> list[ReleaseO
 @router.post("/api/games/{game_id}/releases", response_model=ReleaseOut, status_code=201)
 def create_release(game_id: int, payload: ReleaseIn, s: Session = Depends(_session)) -> ReleaseOut:
     if s.get(Game, game_id) is None:
-        raise HTTPException(status_code=404, detail="Game not found")
+        raise HTTPException(status_code=404, detail=tr("Game not found"))
     row = Release(game_id=game_id, **payload.model_dump())
     s.add(row)
     s.commit()
@@ -151,7 +154,7 @@ def create_release(game_id: int, payload: ReleaseIn, s: Session = Depends(_sessi
 def delete_release(release_id: int, s: Session = Depends(_session)) -> None:
     row = s.get(Release, release_id)
     if row is None:
-        raise HTTPException(status_code=404, detail="Not found")
+        raise HTTPException(status_code=404, detail=tr("Not found"))
     # Detach editions before deleting; we don't want to cascade-delete ROMs.
     for e in s.scalars(select(Edition).where(Edition.release_id == release_id)).all():
         e.release_id = None
@@ -167,13 +170,13 @@ class EditionAssign(BaseModel):
 def assign_edition_release(edition_id: int, payload: EditionAssign, s: Session = Depends(_session)) -> dict:
     e = s.get(Edition, edition_id)
     if e is None:
-        raise HTTPException(status_code=404, detail="Edition not found")
+        raise HTTPException(status_code=404, detail=tr("Edition not found"))
     if payload.release_id is not None:
         rel = s.get(Release, payload.release_id)
         if rel is None or rel.game_id != e.game_id:
             raise HTTPException(
                 status_code=400,
-                detail="Release does not belong to this edition's game.",
+                detail=tr("Release does not belong to this edition's game."),
             )
     e.release_id = payload.release_id
     s.commit()
@@ -198,7 +201,7 @@ class CompanionOut(BaseModel):
 @router.get("/api/games/{game_id}/companions", response_model=list[CompanionOut])
 def list_companions(game_id: int, s: Session = Depends(_session)) -> list[CompanionOut]:
     if s.get(Game, game_id) is None:
-        raise HTTPException(status_code=404, detail="Game not found")
+        raise HTTPException(status_code=404, detail=tr("Game not found"))
     rows = s.scalars(
         select(CompanionFile)
         .where(CompanionFile.game_id == game_id)
@@ -207,7 +210,13 @@ def list_companions(game_id: int, s: Session = Depends(_session)) -> list[Compan
     return [CompanionOut.model_validate(r, from_attributes=True) for r in rows]
 
 
-@router.post("/api/games/{game_id}/companions", response_model=CompanionOut, status_code=201)
+# The file's own limit (MAX_BYTES) answers first, in its own words.
+@router.post(
+    "/api/games/{game_id}/companions",
+    response_model=CompanionOut,
+    status_code=201,
+    max_body_size=MAX_BYTES + 1024 * 1024,
+)
 async def upload_companion(
     game_id: int,
     kind: Literal["save", "savestate", "cheat", "patch", "manual", "other"],
@@ -217,12 +226,14 @@ async def upload_companion(
     s: Session = Depends(_session),
 ) -> CompanionOut:
     if s.get(Game, game_id) is None:
-        raise HTTPException(status_code=404, detail="Game not found")
-    body = await file.read()
+        raise HTTPException(status_code=404, detail=tr("Game not found"))
+    body = await file.read(MAX_BYTES + 1)
     if not body:
-        raise HTTPException(status_code=400, detail="Empty file.")
+        raise HTTPException(status_code=400, detail=tr("Empty file."))
     if len(body) > MAX_BYTES:
-        raise HTTPException(status_code=400, detail=f"File exceeds {MAX_BYTES} bytes.")
+        raise HTTPException(
+            status_code=400, detail=tr("File exceeds {MAX_BYTES} bytes.", MAX_BYTES=MAX_BYTES)
+        )
 
     target_dir = _ensure_subdir("companions", game_id)
     row = CompanionFile(
@@ -249,10 +260,10 @@ async def upload_companion(
 def download_companion(companion_id: int, s: Session = Depends(_session)) -> FileResponse:
     row = s.get(CompanionFile, companion_id)
     if row is None:
-        raise HTTPException(status_code=404, detail="Not found")
+        raise HTTPException(status_code=404, detail=tr("Not found"))
     path = Path(row.file_path)
     if not path.exists():
-        raise HTTPException(status_code=410, detail="File missing on disk.")
+        raise HTTPException(status_code=410, detail=tr("File missing on disk."))
     return FileResponse(
         path,
         media_type=row.content_type or "application/octet-stream",
@@ -264,11 +275,22 @@ def download_companion(companion_id: int, s: Session = Depends(_session)) -> Fil
 def delete_companion(companion_id: int, s: Session = Depends(_session)) -> None:
     row = s.get(CompanionFile, companion_id)
     if row is None:
-        raise HTTPException(status_code=404, detail="Not found")
+        raise HTTPException(status_code=404, detail=tr("Not found"))
+    ro = library_folders.read_only_path(s, row.file_path)
+    if ro is not None:
+        raise HTTPException(
+            status_code=409,
+            detail=tr("This file is in the read-only library folder “{name}”, so it stays.", name=ro.name),
+        )
+    # To the recycle bin when one is set, like every other removed file;
+    # deleted otherwise. Only this file: a .cue or .m3u companion never
+    # takes the discs it lists with it.
     try:
-        os.unlink(row.file_path)
-    except OSError:
-        pass
+        recycle.remove(row.file_path, f"companion file removed: {row.name}", with_listed=False)
+    except recycle.ReadOnlyFolder as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except OSError as e:
+        raise HTTPException(status_code=500, detail=tr("Couldn't remove the file: {e}", e=e)) from e
     s.delete(row)
     s.commit()
 
@@ -289,14 +311,19 @@ class ArtworkOut(BaseModel):
 @router.get("/api/games/{game_id}/artwork", response_model=list[ArtworkOut])
 def list_artwork(game_id: int, s: Session = Depends(_session)) -> list[ArtworkOut]:
     if s.get(Game, game_id) is None:
-        raise HTTPException(status_code=404, detail="Game not found")
+        raise HTTPException(status_code=404, detail=tr("Game not found"))
     rows = s.scalars(
         select(Artwork).where(Artwork.game_id == game_id).order_by(Artwork.created_at.desc())
     ).all()
     return [ArtworkOut.model_validate(r, from_attributes=True) for r in rows]
 
 
-@router.post("/api/games/{game_id}/artwork", response_model=ArtworkOut, status_code=201)
+@router.post(
+    "/api/games/{game_id}/artwork",
+    response_model=ArtworkOut,
+    status_code=201,
+    max_body_size=MAX_BYTES + 1024 * 1024,
+)
 async def upload_artwork(
     game_id: int,
     kind: Literal[
@@ -313,17 +340,19 @@ async def upload_artwork(
     s: Session = Depends(_session),
 ) -> ArtworkOut:
     if s.get(Game, game_id) is None:
-        raise HTTPException(status_code=404, detail="Game not found")
+        raise HTTPException(status_code=404, detail=tr("Game not found"))
     body = await file.read()
     if not body:
-        raise HTTPException(status_code=400, detail="Empty file.")
+        raise HTTPException(status_code=400, detail=tr("Empty file."))
     if len(body) > MAX_BYTES:
-        raise HTTPException(status_code=400, detail=f"File exceeds {MAX_BYTES} bytes.")
+        raise HTTPException(
+            status_code=400, detail=tr("File exceeds {MAX_BYTES} bytes.", MAX_BYTES=MAX_BYTES)
+        )
     ct = (file.content_type or "").split(";")[0].strip().lower()
     if not ct.startswith("image/"):
         raise HTTPException(
             status_code=400,
-            detail="Artwork uploads must be images.",
+            detail=tr("Artwork uploads must be images."),
         )
 
     target_dir = _ensure_subdir("artwork", game_id)
@@ -348,10 +377,10 @@ async def upload_artwork(
 def serve_artwork(artwork_id: int, s: Session = Depends(_session)) -> FileResponse:
     row = s.get(Artwork, artwork_id)
     if row is None:
-        raise HTTPException(status_code=404, detail="Not found")
+        raise HTTPException(status_code=404, detail=tr("Not found"))
     path = Path(row.file_path)
     if not path.exists():
-        raise HTTPException(status_code=410, detail="File missing on disk.")
+        raise HTTPException(status_code=410, detail=tr("File missing on disk."))
     return FileResponse(path, media_type=row.content_type or "image/jpeg")
 
 
@@ -359,7 +388,13 @@ def serve_artwork(artwork_id: int, s: Session = Depends(_session)) -> FileRespon
 def delete_artwork(artwork_id: int, s: Session = Depends(_session)) -> None:
     row = s.get(Artwork, artwork_id)
     if row is None:
-        raise HTTPException(status_code=404, detail="Not found")
+        raise HTTPException(status_code=404, detail=tr("Not found"))
+    ro = library_folders.read_only_path(s, row.file_path)
+    if ro is not None:
+        raise HTTPException(
+            status_code=409,
+            detail=tr("This file is in the read-only library folder “{name}”, so it stays.", name=ro.name),
+        )
     try:
         os.unlink(row.file_path)
     except OSError:

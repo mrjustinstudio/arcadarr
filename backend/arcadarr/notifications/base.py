@@ -19,14 +19,20 @@ from __future__ import annotations
 
 from typing import Any, Protocol, runtime_checkable
 
+from ..words import tr
+
 KNOWN_EVENTS: tuple[str, ...] = (
+    "grabbed",
     "imported",
+    "upgraded",
     "import_failed",
     "grab_failed",
     "discovered",
     "test",
     "library_audit_alert",
     "bad_dump_detected",
+    "health_issue",
+    "update_available",
 )
 
 
@@ -34,8 +40,20 @@ def render_default_text(event: str, ctx: dict[str, Any]) -> str:
     """Render a one-line plain-text summary used as a fallback by every
     channel. Channels that have a richer format (Discord embeds, Slack
     blocks) override this."""
+    if event == "grabbed":
+        return f"Grabbed: {ctx.get('title', '?')} — {ctx.get('release', '?')} from {ctx.get('indexer', '?')}"
     if event == "imported":
         return f"Imported: {ctx.get('title', '?')} ({ctx.get('region', '?')})"
+    if event == "upgraded":
+        return (
+            f"Upgraded: {ctx.get('title', '?')} "
+            f"(score {ctx.get('old_score', '?')} → {ctx.get('quality_score', '?')})"
+        )
+    if event == "health_issue":
+        return f"Health issue: {ctx.get('title', '?')} — {ctx.get('reason', '?')}"
+    if event == "update_available":
+        version = str(ctx.get("latest") or "?").lstrip("v")
+        return f"Arcadarr {version} is available: {ctx.get('url', '')}".rstrip(": ")
     if event == "import_failed":
         return f"Import failed: {ctx.get('title', '?')} — {ctx.get('reason', 'unknown')}"
     if event == "grab_failed":
@@ -77,7 +95,11 @@ class NotificationChannel(Protocol):
 
 
 EVENT_TITLES: dict[str, str] = {
+    "grabbed": "Game grabbed",
     "imported": "Game imported",
+    "upgraded": "Game upgraded",
+    "health_issue": "Health issue",
+    "update_available": "Update available",
     "import_failed": "Import failed",
     "grab_failed": "Grab failed",
     "discovered": "New game discovered",
@@ -88,7 +110,9 @@ EVENT_TITLES: dict[str, str] = {
 
 # Events that mean something went wrong; channels with a priority or
 # urgency send these louder.
-PROBLEM_EVENTS: frozenset[str] = frozenset({"import_failed", "grab_failed", "bad_dump_detected"})
+PROBLEM_EVENTS: frozenset[str] = frozenset(
+    {"import_failed", "grab_failed", "bad_dump_detected", "health_issue"}
+)
 
 
 def event_title(event: str) -> str:
@@ -104,8 +128,10 @@ def test_send(channel: Any, ok_message: str) -> tuple[bool, str]:
         channel.send("test", {"title": "Arcadarr", "message": "Test from Settings."})
         return True, ok_message
     except httpx.HTTPStatusError as e:
-        return False, f"HTTP {e.response.status_code}: {e.response.text[:200]}"
+        return False, tr(
+            "HTTP {status_code}: {value}", status_code=e.response.status_code, value=e.response.text[:200]
+        )
     except httpx.HTTPError as e:
-        return False, f"Network error: {e!s}"
+        return False, tr("Network error: {e}", e=e)
     except Exception as e:
-        return False, f"Error: {e!s}"
+        return False, tr("Error: {e}", e=e)

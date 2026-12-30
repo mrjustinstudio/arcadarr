@@ -11,6 +11,7 @@ from typing import Any
 import httpx
 
 from .. import runtime_config
+from ..words import tr
 
 URL_KEY = "notifications.webhook.url"
 AUTH_KEY = "notifications.webhook.auth_header"
@@ -44,6 +45,6 @@ class WebhookChannel:
     def test(self) -> tuple[bool, str]:
         try:
             self.send("test", {"title": "Arcadarr", "message": "Test from Settings."})
-            return True, "Webhook accepted the request."
+            return True, tr("Webhook accepted the request.")
         except httpx.HTTPError as e:
-            return False, f"Network error: {e!s}"
+            return False, tr("Network error: {e}", e=e)

@@ -1,12 +1,8 @@
-"""Security headers, named API keys, release-notes script."""
+"""Security headers, named API keys, the Renovate config."""
 
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
-
-import pytest
-
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -26,6 +22,45 @@ def test_security_headers_present(client):
         assert header in res.headers, f"missing {header}"
     assert res.headers["X-Frame-Options"] == "DENY"
     assert res.headers["X-Content-Type-Options"] == "nosniff"
+
+
+def test_no_inline_styles_or_scripts_and_kept_apart_from_other_sites(client):
+    res = client.get("/api/games")
+    csp = res.headers["Content-Security-Policy"]
+    assert "unsafe-inline" not in csp and "unsafe-eval" not in csp
+    assert "style-src 'self';" in csp and "script-src 'self';" in csp
+    assert "object-src 'none'" in csp and "frame-ancestors 'none'" in csp
+    assert res.headers["Cross-Origin-Opener-Policy"] == "same-origin"
+    assert res.headers["Cross-Origin-Embedder-Policy"] == "require-corp"
+    # Pictures only from here: outside covers come through /api/covers.
+    assert "img-src 'self' data: blob:;" in csp and "https:" not in csp and "http:" not in csp
+    assert res.headers["Cross-Origin-Resource-Policy"] == "same-origin"
+    policy = res.headers["Permissions-Policy"]
+    for off in ("camera=()", "microphone=()", "geolocation=()", "payment=()", "usb=()"):
+        assert off in policy
+    # The only two the website uses, and only for itself.
+    assert "clipboard-write=(self)" in policy and "fullscreen=(self)" in policy
+
+
+def test_the_website_sets_no_style_a_strict_csp_would_block():
+    """React's style={{...}} goes through the DOM, which a CSP allows; a <style>
+    element, a style="..." string or setAttribute('style') would be blocked."""
+    src = REPO_ROOT / "frontend" / "src"
+    files = [*src.rglob("*.jsx"), *src.rglob("*.js"), REPO_ROOT / "frontend" / "index.html"]
+    found = [
+        f"{f.relative_to(REPO_ROOT)}: {bad}"
+        for f in files
+        if "__tests__" not in f.parts and not f.name.endswith((".test.js", ".test.jsx"))
+        for bad in (
+            "<style",
+            'style="',
+            "setAttribute('style'",
+            'setAttribute("style"',
+            "dangerouslySetInnerHTML",
+        )
+        if bad in f.read_text(encoding="utf-8")
+    ]
+    assert not found, found
 
 
 def test_csp_allows_only_our_own_fonts(client):
@@ -104,33 +139,6 @@ def test_named_key_stamps_last_used(client):
     with SessionLocal() as s:
         row = s.get(ApiKey, created["id"])
         assert row.last_used_at is not None
-
-
-# ---------- release-notes script ----------
-
-
-def test_release_notes_script_runs():
-    script = REPO_ROOT / "scripts" / "release-notes.sh"
-    res = subprocess.run(
-        ["bash", str(script)],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-        timeout=10,
-    )
-    assert res.returncode == 0
-    assert "What changed" in res.stdout
-
-
-def test_release_notes_script_includes_compare_link():
-    res = subprocess.run(
-        ["bash", str(REPO_ROOT / "scripts" / "release-notes.sh")],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-        timeout=10,
-    )
-    assert "compare" in res.stdout
 
 
 # ---------- renovate config ----------

@@ -21,6 +21,7 @@ from typing import Any
 import httpx
 
 from .. import __version__, runtime_config
+from ..words import tr
 from .base import GameCandidate
 
 API_ROOT = "https://api.screenscraper.fr/api2"
@@ -134,13 +135,13 @@ class ScreenScraperProvider:
     def test_connection(self) -> tuple[bool, str]:
         try:
             self._get("ssuserInfos.php", {})
-            return True, "Connected to ScreenScraper."
+            return True, tr("Connected to ScreenScraper.")
         except httpx.HTTPStatusError as e:
-            return False, f"HTTP {e.response.status_code} from ScreenScraper."
+            return False, tr("HTTP {status_code} from ScreenScraper.", status_code=e.response.status_code)
         except httpx.HTTPError as e:
-            return False, f"Network error: {e!s}"
+            return False, tr("Network error: {e}", e=e)
         except Exception as e:  # pragma: no cover
-            return False, f"Unexpected error: {e!s}"
+            return False, tr("Unexpected error: {e}", e=e)
 
     # ---------- mapping ----------
 

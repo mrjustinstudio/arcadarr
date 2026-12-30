@@ -2,6 +2,9 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useFetch } from '../useFetch.js';
 import { del, errorText, patchJSON, postJSON, putJSON } from '../api.js';
+import { withBase } from '../base.js';
+import { confirmDialog } from '../confirm.js';
+import { t, tp } from '../i18n.js';
 
 // RetroCouch: the Apple TV player. Link a TV with the code it shows, manage
 // linked TVs, player profiles (with PINs) and their saves. The TV's QR code
@@ -9,16 +12,16 @@ import { del, errorText, patchJSON, postJSON, putJSON } from '../api.js';
 
 const BTN = 'px-3 min-h-[36px] text-xs font-mono uppercase tracking-wider rounded-sm disabled:opacity-50';
 const ACCENT = { background: 'var(--color-accent)', color: 'var(--color-bg)' };
-const DANGER = { color: '#ef4444', border: '1px solid var(--color-line)' };
+const DANGER = { color: 'var(--color-bad)', border: '1px solid var(--color-line)' };
 const DIM = { color: 'var(--color-ink-dim)' };
 const INPUT = 'px-2 min-h-[36px] text-sm rounded-sm surface-2 outline-hidden';
 
 function ago(iso) {
-  if (!iso) return 'never';
+  if (!iso) return t('never');
   const secs = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
-  if (secs < 90) return 'just now';
-  if (secs < 3600) return `${Math.round(secs / 60)} min ago`;
-  if (secs < 86400 * 2) return `${Math.round(secs / 3600)} h ago`;
+  if (secs < 90) return t('just now');
+  if (secs < 3600) return tp(Math.round(secs / 60), '{n} min ago', '{n} min ago');
+  if (secs < 86400 * 2) return tp(Math.round(secs / 3600), '{n} h ago', '{n} h ago');
   return new Date(iso).toLocaleDateString();
 }
 
@@ -30,9 +33,9 @@ function size(bytes) {
 }
 
 function slotLabel(s) {
-  if (s.kind === 'sram') return 'Battery save';
-  if (s.slot === 99) return 'Auto save';
-  return `State slot ${s.slot}`;
+  if (s.kind === 'sram') return t('Battery save');
+  if (s.slot === 99) return t('Auto save');
+  return t('State slot {slot}', { slot: s.slot });
 }
 
 function Section({ title, hint, children }) {
@@ -49,7 +52,7 @@ function Note({ children, error = false }) {
   if (!children) return null;
   return (
     <div role={error ? 'alert' : 'status'} className="text-xs mt-2"
-         style={{ color: error ? '#ef4444' : 'var(--color-accent)' }}>
+         style={{ color: error ? 'var(--color-bad)' : 'var(--color-accent)' }}>
       {children}
     </div>
   );
@@ -84,12 +87,12 @@ function LinkSection({ onLinked }) {
     try {
       if (kind === 'approve') {
         const r = await postJSON('/api/couch/link/approve', { code: c });
-        setMsg({ text: `Linked ${r.device.name}. The TV will finish on its own in a few seconds.` });
+        setMsg({ text: t('Linked {name}. The TV will finish on its own in a few seconds.', { name: r.device.name }) });
         setCode('');
         onLinked();
       } else {
         await postJSON('/api/couch/link/deny', { code: c });
-        setMsg({ text: 'Refused. That TV will show a new code if someone tries again.' });
+        setMsg({ text: t('Refused. That TV will show a new code if someone tries again.') });
       }
     } catch (e) {
       setMsg({ text: errorText(e), error: true });
@@ -101,12 +104,12 @@ function LinkSection({ onLinked }) {
 
   const list = Array.isArray(pending) ? pending : [];
   return (
-    <Section title="Link a TV" hint="Open RetroCouch on the Apple TV, then type the code it shows, or approve it below.">
+    <Section title={t('Link a TV')} hint={t('Open RetroCouch on the Apple TV, then type the code it shows, or approve it below.')}>
       <form
         onSubmit={(e) => { e.preventDefault(); if (code.trim()) act('approve', code.trim()); }}
         className="flex flex-wrap items-center gap-2"
       >
-        <label htmlFor="couch-code" className="sr-only">Code on the TV</label>
+        <label htmlFor="couch-code" className="sr-only">{t('Code on the TV')}</label>
         <input
           id="couch-code"
           value={code}
@@ -120,27 +123,27 @@ function LinkSection({ onLinked }) {
           style={{ color: 'var(--color-ink)' }}
         />
         <button type="submit" disabled={busy || !code.trim()} className={BTN} style={ACCENT}>
-          Link this TV
+          {t('Link this TV')}
         </button>
       </form>
       <Note error={msg?.error}>{msg?.text}</Note>
 
       <div className="mt-4 space-y-2">
         {list.length === 0 ? (
-          <Empty>No TVs are waiting right now.</Empty>
+          <Empty>{t('No TVs are waiting right now.')}</Empty>
         ) : list.map((p) => (
           <div key={p.code} className="surface-2 rounded-sm p-3 flex flex-wrap items-center gap-3">
             <div className="flex-1 min-w-[180px]">
-              <div className="text-sm"><strong>{p.device_name}</strong> is waiting</div>
+              <div className="text-sm">{t('{name} is waiting', { name: <strong>{p.device_name}</strong> })}</div>
               <div className="font-mono text-[10px]" style={DIM}>
-                Code {p.code} · {Math.ceil(p.expires_in / 60)} min left{p.client_ip ? ` · ${p.client_ip}` : ''}
+                {tp(Math.ceil(p.expires_in / 60), 'Code {code} · {n} min left', 'Code {code} · {n} min left', { code: p.code })}{p.client_ip ? ` · ${p.client_ip}` : ''}
               </div>
             </div>
             <button type="button" disabled={busy} onClick={() => act('approve', p.code)} className={BTN} style={ACCENT}>
-              Approve
+              {t('Approve')}
             </button>
             <button type="button" disabled={busy} onClick={() => act('deny', p.code)} className={BTN} style={DANGER}>
-              Deny
+              {t('Deny')}
             </button>
           </div>
         ))}
@@ -167,7 +170,12 @@ function DeviceRow({ d, onChange }) {
   }
 
   async function unlink() {
-    if (!confirm(`Unlink ${d.name}? It stops working right away and needs a new code to come back.`)) return;
+    const ok = await confirmDialog({
+      title: t('Unlink {name}?', { name: d.name }),
+      body: t('It stops working right away and needs a new code to come back.'),
+      confirmLabel: t('Unlink'),
+    });
+    if (!ok) return;
     try { await del(`/api/couch/devices/${d.id}`); onChange(); } catch (ex) { setErr(errorText(ex)); }
   }
 
@@ -176,27 +184,27 @@ function DeviceRow({ d, onChange }) {
       <div className="flex flex-wrap items-center gap-3">
         {editing ? (
           <form onSubmit={rename} className="flex-1 min-w-[180px] flex gap-2">
-            <label htmlFor={`dev-${d.id}`} className="sr-only">TV name</label>
+            <label htmlFor={`dev-${d.id}`} className="sr-only">{t('TV name')}</label>
             <input id={`dev-${d.id}`} value={name} onChange={(e) => setName(e.target.value)} maxLength={60}
                    autoFocus className={`${INPUT} flex-1`} style={{ color: 'var(--color-ink)' }} />
-            <button type="submit" disabled={!name.trim()} className={BTN} style={ACCENT}>Save</button>
+            <button type="submit" disabled={!name.trim()} className={BTN} style={ACCENT}>{t('Save')}</button>
             <button type="button" onClick={() => { setEditing(false); setName(d.name); }} className={`${BTN} surface`}>
-              Cancel
+              {t('Cancel')}
             </button>
           </form>
         ) : (
           <div className="flex-1 min-w-[180px]">
             <div className="text-sm">{d.name}</div>
             <div className="font-mono text-[10px]" style={DIM}>
-              {d.linked ? `Last seen ${ago(d.last_seen_at)}` : 'Approved, waiting for the TV'}
-              {d.last_ip ? ` · ${d.last_ip}` : ''} · linked {ago(d.created_at)}
+              {d.linked ? t('Last seen {when}', { when: ago(d.last_seen_at) }) : t('Approved, waiting for the TV')}
+              {d.last_ip ? ` · ${d.last_ip}` : ''} · {t('linked {when}', { when: ago(d.created_at) })}
             </div>
           </div>
         )}
         {!editing && (
           <>
-            <button type="button" onClick={() => setEditing(true)} className={`${BTN} surface`}>Rename</button>
-            <button type="button" onClick={unlink} className={BTN} style={DANGER}>Unlink</button>
+            <button type="button" onClick={() => setEditing(true)} className={`${BTN} surface`}>{t('Rename')}</button>
+            <button type="button" onClick={unlink} className={BTN} style={DANGER}>{t('Unlink')}</button>
           </>
         )}
       </div>
@@ -220,16 +228,16 @@ function ServerNameForm({ initial }) {
     try {
       const r = await putJSON('/api/couch/admin/settings', { server_name: name.trim() });
       setName(r.server_name);
-      setMsg({ text: 'Saved.' });
+      setMsg({ text: t('Saved.') });
     } catch (ex) { setMsg({ text: errorText(ex), error: true }); }
   }
 
   return (
     <form onSubmit={save} className="mt-3 flex flex-wrap items-center gap-2">
-      <label htmlFor="couch-server-name" className="text-xs" style={DIM}>TVs call this server</label>
+      <label htmlFor="couch-server-name" className="text-xs" style={DIM}>{t('TVs call this server')}</label>
       <input id="couch-server-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={60}
              className={`${INPUT} w-48`} style={{ color: 'var(--color-ink)' }} />
-      <button type="submit" disabled={!name.trim()} className={`${BTN} surface`}>Save</button>
+      <button type="submit" disabled={!name.trim()} className={`${BTN} surface`}>{t('Save')}</button>
       <Note error={msg?.error}>{msg?.text}</Note>
     </form>
   );
@@ -238,10 +246,10 @@ function ServerNameForm({ initial }) {
 function DevicesSection({ devices, refetch }) {
   const list = Array.isArray(devices) ? devices : [];
   return (
-    <Section title="Linked TVs" hint="Each TV has its own key. It only opens RetroCouch, nothing else in Arcadarr.">
+    <Section title={t('Linked TVs')} hint={t('Each TV has its own key. It only opens RetroCouch, nothing else in Arcadarr.')}>
       <div className="space-y-2">
         {list.length === 0
-          ? <Empty>No TVs linked yet.</Empty>
+          ? <Empty>{t('No TVs linked yet.')}</Empty>
           : list.map((d) => <DeviceRow key={d.id} d={d} onChange={refetch} />)}
       </div>
       <ServerName />
@@ -257,7 +265,12 @@ function SavesPanel({ profile, onChange }) {
   const saves = Array.isArray(data) ? data : [];
 
   async function remove(s) {
-    if (!confirm(`Delete ${profile.name}'s ${slotLabel(s).toLowerCase()} for ${s.game_title}? This can't be undone.`)) return;
+    const ok = await confirmDialog({
+      title: t("Delete {name}'s {save} for {game}?", { name: profile.name, save: slotLabel(s).toLowerCase(), game: s.game_title }),
+      body: t("It's gone for good."),
+      confirmLabel: t('Delete'),
+    });
+    if (!ok) return;
     try {
       await del(`/api/couch/admin/profiles/${profile.id}/games/${s.game_id}/saves/${s.kind}/${s.slot}`);
       refetch();
@@ -267,11 +280,11 @@ function SavesPanel({ profile, onChange }) {
 
   return (
     <div className="mt-3 space-y-2">
-      {data && saves.length === 0 && <Empty>No saves yet.</Empty>}
+      {data && saves.length === 0 && <Empty>{t('No saves yet.')}</Empty>}
       {saves.map((s) => (
         <div key={`${s.game_id}-${s.kind}-${s.slot}`} className="surface rounded-sm p-2 flex items-center gap-3">
           {s.screenshot ? (
-            <img src={s.screenshot} alt="" className="w-16 h-12 object-cover rounded-xs shrink-0" style={{ imageRendering: 'pixelated' }} />
+            <img src={withBase(s.screenshot)} alt="" className="w-16 h-12 object-cover rounded-xs shrink-0" style={{ imageRendering: 'pixelated' }} />
           ) : (
             <div className="w-16 h-12 rounded-xs shrink-0 surface-2" aria-hidden="true" />
           )}
@@ -282,8 +295,8 @@ function SavesPanel({ profile, onChange }) {
             </div>
           </div>
           <button type="button" onClick={() => remove(s)} className={BTN} style={DANGER}
-                  aria-label={`Delete ${slotLabel(s)} for ${s.game_title}`}>
-            Delete
+                  aria-label={t('Delete {save} for {game}', { save: slotLabel(s), game: s.game_title })}>
+            {t('Delete')}
           </button>
         </div>
       ))}
@@ -316,7 +329,12 @@ function ProfileRow({ p, onChange }) {
   }
 
   async function remove() {
-    if (!confirm(`Delete the profile ${p.name}? Its saves and play history go with it. This can't be undone.`)) return;
+    const ok = await confirmDialog({
+      title: t('Delete the profile {name}?', { name: p.name }),
+      body: t("Its saves and play history go with it. It's gone for good."),
+      confirmLabel: t('Delete'),
+    });
+    if (!ok) return;
     try { await del(`/api/couch/admin/profiles/${p.id}`); onChange(); } catch (ex) { setErr(errorText(ex)); }
   }
 
@@ -327,26 +345,26 @@ function ProfileRow({ p, onChange }) {
         <div className="flex-1 min-w-[140px]">
           <div className="text-sm">{p.name}</div>
           <div className="font-mono text-[10px]" style={DIM}>
-            {p.has_pin ? 'PIN set' : 'No PIN'} · {p.save_count} save{p.save_count === 1 ? '' : 's'}
+            {p.has_pin ? t('PIN set') : t('No PIN')} · {tp(p.save_count, '{n} save', '{n} saves')}
           </div>
         </div>
         <button type="button" onClick={() => setShowSaves((v) => !v)} aria-expanded={showSaves} className={`${BTN} surface`}>
-          Saves
+          {t('Saves')}
         </button>
         <button type="button" onClick={() => { setMode('rename'); setValue(p.name); }} className={`${BTN} surface`}>
-          Rename
+          {t('Rename')}
         </button>
         <button type="button" onClick={() => { setMode('pin'); setValue(''); }} className={`${BTN} surface`}>
-          {p.has_pin ? 'Change PIN' : 'Set PIN'}
+          {p.has_pin ? t('Change PIN') : t('Set PIN')}
         </button>
         {p.has_pin && (
-          <button type="button" onClick={clearPin} className={`${BTN} surface`}>Clear PIN</button>
+          <button type="button" onClick={clearPin} className={`${BTN} surface`}>{t('Clear PIN')}</button>
         )}
-        <button type="button" onClick={remove} className={BTN} style={DANGER}>Delete</button>
+        <button type="button" onClick={remove} className={BTN} style={DANGER}>{t('Delete')}</button>
       </div>
       {mode && (
         <form onSubmit={submit} className="mt-2 flex flex-wrap gap-2">
-          <label htmlFor={`prof-${p.id}`} className="sr-only">{mode === 'pin' ? 'New PIN' : 'Profile name'}</label>
+          <label htmlFor={`prof-${p.id}`} className="sr-only">{mode === 'pin' ? t('New PIN') : t('Profile name')}</label>
           <input
             id={`prof-${p.id}`}
             value={value}
@@ -354,14 +372,14 @@ function ProfileRow({ p, onChange }) {
             type={mode === 'pin' ? 'password' : 'text'}
             inputMode={mode === 'pin' ? 'numeric' : undefined}
             autoComplete={mode === 'pin' ? 'new-password' : 'off'}
-            placeholder={mode === 'pin' ? 'New PIN' : 'Name'}
+            placeholder={mode === 'pin' ? t('New PIN') : t('Name')}
             maxLength={64}
             autoFocus
             className={`${INPUT} flex-1 min-w-[140px]`}
             style={{ color: 'var(--color-ink)' }}
           />
-          <button type="submit" disabled={!value.trim()} className={BTN} style={ACCENT}>Save</button>
-          <button type="button" onClick={() => setMode(null)} className={`${BTN} surface`}>Cancel</button>
+          <button type="submit" disabled={!value.trim()} className={BTN} style={ACCENT}>{t('Save')}</button>
+          <button type="button" onClick={() => setMode(null)} className={`${BTN} surface`}>{t('Cancel')}</button>
         </form>
       )}
       <Note error>{err}</Note>
@@ -389,19 +407,19 @@ function ProfilesSection() {
   }
 
   return (
-    <Section title="Profiles" hint="Players on the TV. A PIN keeps a profile's saves from little hands.">
+    <Section title={t('Profiles')} hint={t("Players on the TV. A PIN keeps a profile's saves from little hands.")}>
       <form onSubmit={create} className="flex flex-wrap items-center gap-2 mb-3">
-        <label htmlFor="couch-new-profile" className="sr-only">New profile name</label>
+        <label htmlFor="couch-new-profile" className="sr-only">{t('New profile name')}</label>
         <input id="couch-new-profile" value={name} onChange={(e) => setName(e.target.value)} maxLength={64}
-               placeholder="New profile name" className={`${INPUT} flex-1 min-w-[160px]`} style={{ color: 'var(--color-ink)' }} />
-        <label htmlFor="couch-new-color" className="sr-only">Colour</label>
+               placeholder={t('New profile name')} className={`${INPUT} flex-1 min-w-[160px]`} style={{ color: 'var(--color-ink)' }} />
+        <label htmlFor="couch-new-color" className="sr-only">{t('Colour')}</label>
         <input id="couch-new-color" type="color" value={color} onChange={(e) => setColor(e.target.value)}
                className="w-10 h-9 rounded-sm surface-2 cursor-pointer" />
-        <button type="submit" disabled={!name.trim()} className={BTN} style={ACCENT}>Add</button>
+        <button type="submit" disabled={!name.trim()} className={BTN} style={ACCENT}>{t('Add')}</button>
       </form>
       <Note error>{err}</Note>
       <div className="space-y-2">
-        {data && list.length === 0 && <Empty>No profiles yet. The TV can make them too.</Empty>}
+        {data && list.length === 0 && <Empty>{t('No profiles yet. The TV can make them too.')}</Empty>}
         {list.map((p) => <ProfileRow key={p.id} p={p} onChange={refetch} />)}
       </div>
     </Section>
@@ -415,11 +433,11 @@ export default function Couch() {
       <div className="mb-6">
         <h1 className="font-display text-2xl tracking-wider">RetroCouch</h1>
         <p className="font-mono text-xs mt-1" style={DIM}>
-          Retro games on the Apple TV, from this library. Saves stay here on the server.
+          {t('Retro games on the Apple TV, from this library. Saves stay here on the server.')}
         </p>
         <p role="note" className="text-xs mt-3 px-3 py-2 rounded-sm surface-2">
-          Needs the RetroCouch Apple TV app (coming soon).{' '}
-          <a href="https://retrocouch.app" target="_blank" rel="noopener noreferrer"
+          {t('Needs the RetroCouch Apple TV app (coming soon).')}{' '}
+          <a href="https://retrocouch.app" target="_blank" rel="noopener noreferrer" className="underline"
              style={{ color: 'var(--color-accent)' }}>
             retrocouch.app
           </a>
@@ -458,22 +476,22 @@ export function CouchLinkPage() {
 
   return (
     <div className="max-w-md mx-auto pt-4">
-      <h1 className="font-display text-2xl tracking-wider mb-2">Link a TV</h1>
+      <h1 className="font-display text-2xl tracking-wider mb-2">{t('Link a TV')}</h1>
       {done ? (
         <div role="status" className="surface-2 rounded-sm p-4">
-          <p className="text-sm"><strong>{done}</strong> is linked. The TV finishes on its own in a few seconds.</p>
+          <p className="text-sm">{t('{name} is linked. The TV finishes on its own in a few seconds.', { name: <strong>{done}</strong> })}</p>
           <Link to="/couch" className="inline-block mt-3 text-xs font-mono uppercase tracking-wider" style={{ color: 'var(--color-accent)' }}>
-            Manage RetroCouch
+            {t('Manage RetroCouch')}
           </Link>
         </div>
       ) : (
         <form onSubmit={link} className="surface-2 rounded-sm p-4">
           <p className="text-sm mb-3" style={DIM}>
             {match
-              ? <><strong style={{ color: 'var(--color-ink)' }}>{match.device_name}</strong> wants to play games from this library.</>
-              : 'Check the code matches the one on the TV.'}
+              ? t('{name} wants to play games from this library.', { name: <strong style={{ color: 'var(--color-ink)' }}>{match.device_name}</strong> })
+              : t('Check the code matches the one on the TV.')}
           </p>
-          <label htmlFor="couch-link-code" className="block text-xs mb-1" style={DIM}>Code on the TV</label>
+          <label htmlFor="couch-link-code" className="block text-xs mb-1" style={DIM}>{t('Code on the TV')}</label>
           <input
             id="couch-link-code"
             value={code}
@@ -487,7 +505,7 @@ export function CouchLinkPage() {
             style={{ color: 'var(--color-ink)' }}
           />
           <button type="submit" disabled={busy || !bare} className={`${BTN} w-full min-h-[44px]`} style={ACCENT}>
-            {busy ? 'Linking…' : 'Link this TV'}
+            {busy ? t('Linking…') : t('Link this TV')}
           </button>
           <Note error>{err}</Note>
         </form>

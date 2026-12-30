@@ -70,6 +70,7 @@ Each key may make 60 requests a minute; past that the answer is `429` with a
 TAGS = [
     {"name": "Games", "description": "The library: games, their files and searches."},
     {"name": "Platforms", "description": "Systems (NES, PlayStation, ...) and per-system exports."},
+    {"name": "Library folders", "description": "The folders ROMs are kept in, and where new games go."},
     {"name": "Activity", "description": "Wanted list, download queue, history, blocklist, calendar."},
     {"name": "Search", "description": "Find games in the library and in metadata sources."},
     {"name": "Discover", "description": "Suggested games, collections and franchises."},
@@ -93,7 +94,16 @@ PUBLIC: dict[tuple[str, str], tuple[str, str, str]] = {
         "Add a game",
         "Add a game to the library, usually from a metadata search result "
         "(`GET /api/metadata/search`). It is monitored by default, so it joins the "
-        "wanted list and is searched for on the next sweep.",
+        "wanted list and is searched for on the next sweep. Optional `library_folder_id` "
+        "(from `GET /api/library-folders`) picks the folder its files go to.",
+    ),
+    ("get", "/api/library-folders"): (
+        "Library folders",
+        "List library folders",
+        "The folders ROMs are kept in, with free space, whether each can be reached "
+        "(`online`) and whether it's read-only. `defaults` says where new games go: "
+        "`default` (a folder id) and `systems` (system slug to folder id). A game's "
+        "`library_folder_id` comes first, then its system's, then the default.",
     ),
     ("get", "/api/games/{game_id}"): (
         "Games",
@@ -103,8 +113,8 @@ PUBLIC: dict[tuple[str, str], tuple[str, str, str]] = {
     ("patch", "/api/games/{game_id}"): (
         "Games",
         "Change a game",
-        "Change fields such as `monitored`, `title` or `field_locks` (fields a "
-        "metadata refresh must not overwrite). Send only the fields to change.",
+        "Change fields such as `monitored`, `title`, `library_folder_id` or `field_locks` "
+        "(fields a metadata refresh must not overwrite). Send only the fields to change.",
     ),
     ("delete", "/api/games/{game_id}"): (
         "Games",
@@ -114,8 +124,17 @@ PUBLIC: dict[tuple[str, str], tuple[str, str, str]] = {
     ("get", "/api/games/{game_id}/cover"): (
         "Games",
         "Cover image",
-        "The game's box art as an image. Redirects to the remote cover while the "
-        "local copy is still downloading; `404` when there is none.",
+        "The game's box art as an image. Redirects to `GET /api/covers` with the "
+        "remote cover while the local copy is still downloading; `404` when there is none.",
+    ),
+    ("get", "/api/covers"): (
+        "Games",
+        "A cover, through Arcadarr",
+        "The picture at `url` (a search result's `cover_url`), fetched by Arcadarr so the "
+        "viewer's browser never visits the metadata site. Only http and https on their usual "
+        "ports, only from the public internet (every redirect checked too, at most 3), only "
+        "JPEG, PNG, WebP, GIF or AVIF judged by its bytes, at most 10 MB. `400` when Arcadarr "
+        'won\'t fetch the address, `502` when no picture came; both say only "No picture."',
     ),
     ("post", "/api/games/bulk"): (
         "Games",

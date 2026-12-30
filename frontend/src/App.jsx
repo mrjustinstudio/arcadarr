@@ -1,16 +1,20 @@
+import { ArrowDownToLine, CalendarDays, Gamepad2, LayoutDashboard, Server, Settings as SettingsIcon, Target, Tv } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import { NavLink, Route, Routes, useLocation, useNavigate } from 'react-router';
-import { THEMES, useTheme } from './theme.js';
+import { Link, Route, Routes, useLocation, useNavigate } from 'react-router';
 import Logo from './components/Logo.jsx';
+import AccountMenu from './components/AccountMenu.jsx';
 import NavDrawer, { CloseIcon, FoldIcon, MENU_ID, MenuIcon, useSidebarCollapsed } from './components/NavDrawer.jsx';
 import GlobalSearch from './components/GlobalSearch.jsx';
 import SystemsMenu from './components/SystemsMenu.jsx';
 import { useEvents } from './useEvents.js';
 import { useFetch } from './useFetch.js';
 import { useAppVersion } from './useAppVersion.js';
-import { getJSON, postJSON } from './api.js';
-import { refreshAuth, safeNext, useAuthStatus } from './useAuth.js';
-import { t } from './i18n.js';
+import { getJSON } from './api.js';
+import { isAdmin, refreshAuth, safeNext, useAuthStatus, useIsAdmin } from './useAuth.js';
+import AdminOnly from './components/AdminOnly.jsx';
+import MyAccount from './pages/MyAccount.jsx';
+import NotFound from './pages/NotFound.jsx';
+import { N, currentLanguage, fileFor, setLanguage, t, tp, useLanguage } from './i18n.js';
 import Dashboard from './pages/Dashboard.jsx';
 import Login from './pages/Login.jsx';
 import Games from './pages/Games.jsx';
@@ -19,6 +23,12 @@ import Calendar from './pages/Calendar.jsx';
 import History from './pages/History.jsx';
 import Activity from './pages/Activity.jsx';
 import Logs from './pages/Logs.jsx';
+import System from './pages/System.jsx';
+import UpdateBanner from './components/UpdateBanner.jsx';
+import ConnectionBanner from './components/ConnectionBanner.jsx';
+import { LoadingShimmer } from './components/EmptyState.jsx';
+import { ToastHost } from './components/Toasts.jsx';
+import { ConfirmHost } from './components/ConfirmDialog.jsx';
 import ImportPage from './pages/Import.jsx';
 import Platforms from './pages/Platforms.jsx';
 import Settings from './pages/Settings.jsx';
@@ -29,61 +39,136 @@ import Collections from './pages/Collections.jsx';
 import Franchises from './pages/Franchises.jsx';
 import Couch, { CouchLinkPage } from './pages/Couch.jsx';
 
+// Servarr order (DESIGN-RULES B1.2): the library, then Calendar, Activity
+// and Wanted, then Settings, and System last. A group's other pages open
+// under it while you're on one of them.
 const NAV = [
-  { to: '/',           label: t('nav.dashboard'), glyph: '◈' },
-  { to: '/games',      label: t('nav.games'),     glyph: '✕' },
-  { to: '/wanted',     label: t('nav.wanted'),    glyph: '○' },
-  { to: '/discover',   label: t('nav.discover'),  glyph: '✦' },
-  { to: '/collections',label: 'Collections',      glyph: '⊞' },
-  { to: '/franchises', label: 'Franchises',       glyph: '∞' },
-  { to: '/calendar',   label: t('nav.calendar'),  glyph: '△' },
-  { to: '/history',    label: t('nav.history'),   glyph: '□' },
-  { to: '/activity',   label: t('nav.activity'),  glyph: '⤓' },
-  { to: '/import',     label: t('nav.import'),    glyph: '⇪' },
-  { to: '/platforms',  label: t('nav.platforms'), glyph: '⌘' },
-  { to: '/couch',      label: 'RetroCouch',       glyph: '▶' },
-  { to: '/audit',      label: 'Audit',            glyph: '⚖' },
-  { to: '/logs',       label: 'Logs',             glyph: '≡' },
-  { to: '/settings',   label: t('nav.settings'),  glyph: '⚙' },
+  { to: '/',           label: N('Dashboard'), Icon: LayoutDashboard },
+  { to: '/games',      label: N('Games'),     Icon: Gamepad2, children: [
+    { to: '/games',       label: N('Library') },
+    { to: '/discover',    label: N('Discover') },
+    { to: '/import',      label: N('Import'), adminOnly: true },
+    { to: '/collections', label: N('Collections') },
+    { to: '/franchises',  label: N('Franchises') },
+    { to: '/platforms',   label: N('Platforms') },
+  ] },
+  { to: '/calendar',   label: N('Calendar'),  Icon: CalendarDays },
+  { to: '/activity',   label: N('Activity'),  Icon: ArrowDownToLine, children: [
+    { to: '/activity', label: N('Queue'), adminOnly: true },
+    { to: '/history',  label: N('History') },
+  ] },
+  { to: '/wanted',     label: N('Wanted'),    Icon: Target },
+  { to: '/couch',      label: 'RetroCouch',       Icon: Tv, adminOnly: true },
+  { to: '/settings',   label: N('Settings'),  Icon: SettingsIcon, adminOnly: true },
+  { to: '/system',     label: N('System'),        Icon: Server, adminOnly: true, children: [
+    { to: '/system',             label: N('Status') },
+    { to: '/system?tab=Backups', label: N('Backups') },
+    { to: '/system?tab=Updates', label: N('Updates') },
+    { to: '/audit',              label: N('Audit') },
+    { to: '/logs',               label: N('Logs') },
+  ] },
 ];
 
+function splitTo(to) {
+  const [path, query = ''] = to.split('?');
+  return [path, new URLSearchParams(query)];
+}
+
+// A child link is current when its path matches and, if it names a tab,
+// that tab is the one open (no tab named means the first one).
+function childIsCurrent(to, location, siblings) {
+  const [path, query] = splitTo(to);
+  if (path !== location.pathname) return false;
+  const tab = new URLSearchParams(location.search).get('tab');
+  const want = query.get('tab');
+  if (want) return tab === want;
+  // The plain link is current unless a sibling claims the open tab.
+  return !siblings.some((s) => {
+    const [sp, sq] = splitTo(s.to);
+    return sp === path && sq.get('tab') && sq.get('tab') === tab;
+  });
+}
+
+function groupIsOpen(item, location) {
+  if (item.to === '/') return location.pathname === '/';
+  const paths = [item.to, ...(item.children ?? []).map((c) => splitTo(c.to)[0])];
+  return paths.some((p) => location.pathname === p || location.pathname.startsWith(`${p}/`));
+}
 
 // The links, shared by the sidebar and the phone menu. Folded, each link
-// keeps its name for screen readers and as a tooltip.
-function NavItems({ activityCount, folded = false }) {
-  return NAV.map((item) => (
-    <NavLink
-      key={item.to}
-      to={item.to}
-      end={item.to === '/'}
-      title={folded ? item.label : undefined}
-      className={({ isActive }) =>
-        [
-          'relative flex items-center gap-3 min-h-[44px] text-sm font-body font-medium transition-colors',
-          folded ? 'justify-center' : 'px-4',
-          isActive ? 'sidebar-active' : 'sidebar-link',
-        ].join(' ')
-      }
-    >
-      <span className="font-mono text-xs w-4 text-center opacity-80" aria-hidden="true">{item.glyph}</span>
-      <span className={folded ? 'sr-only' : 'flex-1'}>{item.label}</span>
-      {item.to === '/activity' && activityCount > 0 && (
-        <span
-          className={folded
-            ? 'absolute top-1 right-1.5 font-mono text-[9px] leading-none px-1 py-0.5 rounded-sm'
-            : 'font-mono text-[10px] px-1.5 rounded-sm'}
-          style={{ background: 'var(--color-accent)', color: 'var(--color-bg)' }}
+// keeps its name for screen readers and as a tooltip, and groups show only
+// their own icon. The phone menu (expanded) lists every group's pages.
+// What a User sees: no admin pages, and a group whose own page is admin-only
+// opens its first page they may see (Activity → History).
+function navFor(admin) {
+  if (admin) return NAV;
+  return NAV.filter((item) => !item.adminOnly).map((item) => {
+    if (!item.children) return item;
+    const children = item.children.filter((c) => !c.adminOnly);
+    return { ...item, to: children[0]?.to ?? item.to, children };
+  });
+}
+
+function NavItems({ activityCount, systemCount = 0, folded = false, expanded = false }) {
+  const location = useLocation();
+  const admin = useIsAdmin();
+  return navFor(admin).map((item) => {
+    const open = groupIsOpen(item, location);
+    return (
+      <div key={item.to}>
+        <Link
+          to={item.to}
+          title={folded ? t(item.label) : undefined}
+          // A group's own page is marked on its child link instead; folded,
+          // the children are hidden, so the group carries it.
+          aria-current={open && (!item.children || folded) ? 'page' : undefined}
+          className={[
+            'relative flex items-center gap-3 min-h-[44px] text-sm font-body font-medium transition-colors',
+            folded ? 'justify-center' : 'px-4',
+            open ? 'sidebar-active' : 'sidebar-link',
+          ].join(' ')}
         >
-          {activityCount}
-        </span>
-      )}
-    </NavLink>
-  ));
+          <span className="w-4 flex justify-center opacity-80" aria-hidden="true"><item.Icon size={16} /></span>
+          <span className={folded ? 'sr-only' : 'flex-1'}>{t(item.label)}</span>
+          {[['/activity', activityCount], ['/system', systemCount]].map(([to, count]) => item.to === to && count > 0 && (
+            <span
+              key={to}
+              aria-label={to === '/system' ? tp(count, '{n} to look at', '{n} to look at') : tp(count, '{n} active', '{n} active')}
+              className={folded
+                ? 'absolute top-1 right-1.5 font-mono text-[9px] leading-none px-1 py-0.5 rounded-sm'
+                : 'font-mono text-[10px] px-1.5 rounded-sm'}
+              style={{ background: 'var(--color-accent)', color: 'var(--color-bg)' }}
+            >
+              {count}
+            </span>
+          ))}
+        </Link>
+        {(open || expanded) && !folded && item.children && (
+          <ul className="pb-1">
+            {item.children.map((c) => {
+              const current = childIsCurrent(c.to, location, item.children);
+              return (
+                <li key={c.to}>
+                  <Link
+                    to={c.to}
+                    aria-current={current ? 'page' : undefined}
+                    className={`flex items-center min-h-[36px] pl-11 pr-4 text-sm transition-colors ${current ? 'sidebar-child-active' : 'sidebar-link'}`}
+                  >
+                    {t(c.label)}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    );
+  });
 }
 
 // From 768 px wide. The button at the bottom folds it to an icon rail.
-function Sidebar({ activityCount, folded, onFold }) {
-  const foldLabel = folded ? 'Expand sidebar' : 'Collapse sidebar';
+function Sidebar({ activityCount, systemCount, folded, onFold }) {
+  const foldLabel = folded ? t('Expand sidebar') : t('Collapse sidebar');
   const version = useAppVersion();
   const port = typeof window !== 'undefined' ? window.location.port : '';
   return (
@@ -99,8 +184,8 @@ function Sidebar({ activityCount, folded, onFold }) {
           </div>
         )}
       </div>
-      <nav className="flex-1 overflow-y-auto py-2" aria-label="Main">
-        <NavItems activityCount={activityCount} folded={folded} />
+      <nav className="flex-1 overflow-y-auto py-2" aria-label={t('Main')}>
+        <NavItems activityCount={activityCount} systemCount={systemCount} folded={folded} />
       </nav>
       <div
         className={`flex items-center border-t divider font-mono text-[10px] ${folded ? 'justify-center' : 'pl-4'}`}
@@ -123,13 +208,13 @@ function Sidebar({ activityCount, folded, onFold }) {
 }
 
 // Under 768 px: the same links slide in from the left.
-function MobileMenu({ open, onClose, activityCount }) {
+function MobileMenu({ open, onClose, activityCount, systemCount }) {
   const version = useAppVersion();
   return (
     <NavDrawer
       open={open}
       onClose={onClose}
-      label="Menu"
+      label={t('Menu')}
       className="border-r divider"
       style={{
         background: 'linear-gradient(var(--color-surface), var(--color-surface)), var(--color-bg)',
@@ -141,92 +226,22 @@ function MobileMenu({ open, onClose, activityCount }) {
         <button
           type="button"
           onClick={onClose}
-          aria-label="Close menu"
+          aria-label={t('Close menu')}
           className="w-11 h-11 flex items-center justify-center rounded-sm sidebar-link"
         >
           <CloseIcon />
         </button>
       </div>
-      <nav className="flex-1 py-2" aria-label="Main">
-        <NavItems activityCount={activityCount} />
+      <nav className="flex-1 py-2" aria-label={t('Main')}>
+        <NavItems activityCount={activityCount} systemCount={systemCount} expanded />
       </nav>
       <div
         className="flex items-center justify-between gap-2 px-4 py-2 border-t divider font-mono text-[10px] shrink-0"
         style={{ color: 'var(--color-ink-dim)' }}
       >
-        <span>{version ? `v${version}` : ''}</span>
-        <LogoutButton className="min-h-[44px]" />
+        <span className="min-h-[44px] flex items-center">{version ? `v${version}` : ''}</span>
       </div>
     </NavDrawer>
-  );
-}
-
-function ThemeSwitcher() {
-  const [theme, setTheme] = useTheme();
-  const [open, setOpen] = useState(false);
-  const current = THEMES.find((t) => t.id === theme) ?? THEMES[0];
-  return (
-    <div className="relative">
-      <button
-        onClick={() => setOpen((v) => !v)}
-        className="px-3 py-1.5 rounded-sm text-xs font-mono uppercase tracking-wider surface-2 hover:opacity-90"
-        title="Switch theme"
-      >
-        <span style={{ color: 'var(--color-accent)' }}>◈</span>
-        <span className="ml-2">{current.label}</span>
-      </button>
-      {open && (
-        <div
-          className="absolute right-0 mt-2 w-64 rounded-md surface-2 shadow-xl z-50 overflow-hidden"
-          style={{ borderColor: 'var(--color-line)' }}
-        >
-          {THEMES.map((t) => (
-            <button
-              key={t.id}
-              onClick={() => {
-                setTheme(t.id);
-                setOpen(false);
-              }}
-              className="w-full text-left px-3 py-2 hover:opacity-90 flex items-center justify-between"
-              style={{
-                background: t.id === theme ? 'var(--color-surface)' : 'transparent',
-                borderBottom: '1px solid var(--color-line)',
-              }}
-            >
-              <div>
-                <div className="font-display text-sm">{t.label}</div>
-                <div className="font-mono text-[10px]" style={{ color: 'var(--color-ink-dim)' }}>
-                  {t.blurb}
-                </div>
-              </div>
-              <ThemeSwatch id={t.id} />
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function ThemeSwatch({ id }) {
-  const swatches = {
-    arcade:      ['#ff00aa', '#00ffcc', '#0c0c1a'],
-    cartridge:   ['#cba6f7', '#89b4fa', '#1a1a2e'],
-    ghost:       ['#d4a8ff', '#9d6bff', '#100820'],
-    playstation: ['#4169e1', '#dc143c', '#228b22'],
-    atari:       ['#e06820', '#8b5a2a', '#1a1208'],
-    vapor:       ['#ff6ec7', '#00e5ff', '#080016'],
-  };
-  return (
-    <div className="flex gap-1 ml-2">
-      {(swatches[id] ?? []).map((c, i) => (
-        <span
-          key={i}
-          className="inline-block w-3 h-3 rounded-xs"
-          style={{ background: c, boxShadow: '0 0 0 1px rgba(255,255,255,0.15) inset' }}
-        />
-      ))}
-    </div>
   );
 }
 
@@ -241,7 +256,7 @@ function Topbar({ menuOpen, onMenu }) {
         <button
           type="button"
           onClick={onMenu}
-          aria-label="Open menu"
+          aria-label={t('Open menu')}
           data-menu-opener
           aria-expanded={menuOpen}
           aria-controls={menuOpen ? MENU_ID : undefined}
@@ -255,37 +270,18 @@ function Topbar({ menuOpen, onMenu }) {
         <SystemsMenu />
         <div className="hidden flex-1 md:block" />
         <GlobalSearch />
-        <div className="hidden md:flex items-center gap-3">
-          <ThemeSwitcher />
-          <LogoutButton />
-        </div>
+        <AccountMenu />
       </div>
     </header>
   );
 }
 
-function LogoutButton({ className = '' }) {
-  const status = useAuthStatus();
-  const navigate = useNavigate();
-  if (!status.auth_required || !status.authenticated) return null;
-  async function logout() {
-    try { await postJSON('/api/security/logout'); } catch {}
-    await refreshAuth();
-    navigate('/login');
-  }
-  return (
-    <button
-      onClick={logout}
-      className={`px-3 py-1.5 rounded-sm text-xs font-mono uppercase tracking-wider surface-2 ${className}`}
-      title="Sign out"
-    >
-      Sign out
-    </button>
-  );
-}
-
 function WizardBanner() {
-  const { data, refetch } = useFetch('/api/system/wizard/state');
+  // Setup is an admin's: a User can't open /setup, so their pages don't ask
+  // (and don't jump down when the answer comes).
+  const auth = useAuthStatus();
+  const admin = !auth.loading && isAdmin(auth);
+  const { data, refetch } = useFetch(admin ? '/api/system/wizard/state' : null);
   const navigate = useNavigate();
   const { pathname } = useLocation();
   // The banner stays mounted while the wizard runs, so look again when the
@@ -295,18 +291,21 @@ function WizardBanner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pathname]);
   if (!data || data.completed) return null;
+  // A named section is a landmark, so screen readers can find it and nothing
+  // on the page sits outside one.
   return (
-    <div
+    <section
+      aria-label={t('Setup not complete')}
       className="px-4 py-2 flex items-center justify-between text-sm border-b divider"
       style={{ background: 'var(--color-surface-2)' }}
     >
       <span>
         <span className="font-display tracking-wider mr-2"
               style={{ color: 'var(--color-accent)' }}>
-          Setup not complete
+          {t('Setup not complete')}
         </span>
         <span style={{ color: 'var(--color-ink-dim)' }}>
-          Run the wizard to pick a device profile and library layout.
+          {t('Run the wizard to pick a device profile and library layout.')}
         </span>
       </span>
       <div className="flex items-center gap-2">
@@ -315,7 +314,7 @@ function WizardBanner() {
           className="px-3 py-1 rounded-sm text-xs font-mono uppercase tracking-wider"
           style={{ background: 'var(--color-accent)', color: 'var(--color-bg)' }}
         >
-          Run wizard
+          {t('Run wizard')}
         </button>
         <button
           onClick={async () => {
@@ -329,21 +328,36 @@ function WizardBanner() {
           }}
           className="px-3 py-1 rounded-sm text-xs font-mono uppercase tracking-wider surface"
         >
-          Dismiss
+          {t('Dismiss')}
         </button>
       </div>
-    </div>
+    </section>
   );
 }
 
 export default function App() {
   const [activityCount, setActivityCount] = useState(0);
+  const [systemCount, setSystemCount] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const [folded, setFolded] = useSidebarCollapsed('arcadarr-sidebar-collapsed');
   const closeMenu = useCallback(() => setMenuOpen(false), []);
   const navigate = useNavigate();
   const location = useLocation();
   const auth = useAuthStatus();
+  const admin = isAdmin(auth);
+  // The pages draw again in a newly picked language; a language kept on
+  // the account wins over this device's.
+  useLanguage();
+  const wanted = auth.user?.language;
+  useEffect(() => {
+    const target = wanted ? fileFor(wanted) || 'en' : null;
+    if (target && target !== currentLanguage()) setLanguage(wanted);
+  }, [wanted]);
+  // Change buttons are marked .admin-only; a User doesn't see them (the
+  // server refuses those requests anyway).
+  useEffect(() => {
+    document.documentElement.dataset.role = admin ? 'admin' : 'user';
+  }, [admin]);
 
   // Back/forward or a redirect also closes the phone menu.
   useEffect(() => {
@@ -383,6 +397,7 @@ export default function App() {
     if (auth.loading) return;
     if (auth.auth_required && !auth.authenticated) return;
     if (location.pathname !== '/') return;
+    if (!admin) return; // the wizard is an admin's
     if (sessionStorage.getItem('arcadarr.wizard_redirect_done')) return;
     let cancelled = false;
     getJSON('/api/system/wizard/state').then((data) => {
@@ -391,11 +406,35 @@ export default function App() {
       if (data && data.completed === false) navigate('/setup');
     }).catch(() => {});
     return () => { cancelled = true; };
-  }, [auth.loading, auth.auth_required, auth.authenticated, location.pathname, navigate]);
+  }, [auth.loading, auth.auth_required, auth.authenticated, admin, location.pathname, navigate]);
 
-  // Periodic + event-driven refresh of the activity badge.
+  // The System badge (DESIGN-RULES A7.2): failing health checks plus a new
+  // version. Checked on load and every 10 minutes.
   useEffect(() => {
-    if (auth.loading || (auth.auth_required && !auth.authenticated)) return;
+    if (auth.loading || (auth.auth_required && !auth.authenticated) || !admin) return;
+    let cancelled = false;
+    async function poll() {
+      try {
+        const data = await getJSON('/api/system/status');
+        if (cancelled) return;
+        const failing = (data?.checks ?? []).filter((c) => c.status === 'fail').length;
+        setSystemCount(failing + (data?.update?.update_available ? 1 : 0));
+      } catch {
+        /* keep the last count */
+      }
+    }
+    poll();
+    const t = setInterval(poll, 10 * 60 * 1000);
+    return () => {
+      cancelled = true;
+      clearInterval(t);
+    };
+  }, [auth.loading, auth.auth_required, auth.authenticated, admin]);
+
+  // Periodic + event-driven refresh of the activity badge (admins: the
+  // queue and live events are theirs).
+  useEffect(() => {
+    if (auth.loading || (auth.auth_required && !auth.authenticated) || !admin) return;
     let cancelled = false;
     async function poll() {
       try {
@@ -413,7 +452,7 @@ export default function App() {
     poll();
     const interval = setInterval(poll, 30_000);
     return () => { cancelled = true; clearInterval(interval); };
-  }, [auth.loading, auth.auth_required, auth.authenticated]);
+  }, [auth.loading, auth.auth_required, auth.authenticated, admin]);
 
   useEvents(
     (frame) => {
@@ -427,7 +466,7 @@ export default function App() {
         }).catch(() => {});
       }
     },
-    { enabled: !auth.loading && (!auth.auth_required || auth.authenticated) },
+    { enabled: !auth.loading && (!auth.auth_required || auth.authenticated) && admin },
   );
 
   // The login page renders without the app shell.
@@ -444,20 +483,24 @@ export default function App() {
   // on its way to /login.)
   if (auth.loading || (auth.auth_required && !auth.authenticated)) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="font-mono text-xs" style={{ color: 'var(--color-ink-dim)' }}>Loading…</div>
+      <div className="min-h-screen flex items-center justify-center p-6">
+        <div className="w-full max-w-md">
+          <LoadingShimmer variant="block" count={3} />
+        </div>
       </div>
     );
   }
 
   return (
     <div className="flex relative" style={{ minHeight: '100vh' }}>
-      <a href="#main-content" className="skip-link">Skip to main content</a>
-      <Sidebar activityCount={activityCount} folded={folded} onFold={() => setFolded((f) => !f)} />
-      <MobileMenu open={menuOpen} onClose={closeMenu} activityCount={activityCount} />
+      <a href="#main-content" className="skip-link">{t('Skip to main content')}</a>
+      <Sidebar activityCount={activityCount} systemCount={systemCount} folded={folded} onFold={() => setFolded((f) => !f)} />
+      <MobileMenu open={menuOpen} onClose={closeMenu} activityCount={activityCount} systemCount={systemCount} />
       <div className="flex-1 flex flex-col min-w-0 relative" style={{ zIndex: 1 }}>
         <Topbar menuOpen={menuOpen} onMenu={() => setMenuOpen(true)} />
+        <ConnectionBanner />
         <WizardBanner />
+        <UpdateBanner />
         <main id="main-content" className="flex-1 min-w-0 p-4 md:p-6" tabIndex={-1}>
           <Routes>
             <Route path="/" element={<Dashboard />} />
@@ -468,18 +511,23 @@ export default function App() {
             <Route path="/franchises" element={<Franchises />} />
             <Route path="/calendar" element={<Calendar />} />
             <Route path="/history" element={<History />} />
-            <Route path="/activity" element={<Activity />} />
-            <Route path="/import" element={<ImportPage />} />
+            <Route path="/activity" element={<AdminOnly what={t('the queue')}><Activity /></AdminOnly>} />
+            <Route path="/import" element={<AdminOnly what={t('Import')}><ImportPage /></AdminOnly>} />
             <Route path="/platforms" element={<Platforms />} />
-            <Route path="/couch" element={<Couch />} />
-            <Route path="/couch/link" element={<CouchLinkPage />} />
-            <Route path="/audit" element={<Audit />} />
-            <Route path="/logs" element={<Logs />} />
-            <Route path="/settings" element={<Settings />} />
-            <Route path="/setup" element={<Wizard />} />
+            <Route path="/couch" element={<AdminOnly what="RetroCouch"><Couch /></AdminOnly>} />
+            <Route path="/couch/link" element={<AdminOnly what="RetroCouch"><CouchLinkPage /></AdminOnly>} />
+            <Route path="/audit" element={<AdminOnly what={t('the audit')}><Audit /></AdminOnly>} />
+            <Route path="/system" element={<AdminOnly what={t('System')}><System /></AdminOnly>} />
+            <Route path="/logs" element={<AdminOnly what={t('the logs')}><Logs /></AdminOnly>} />
+            <Route path="/account" element={<MyAccount />} />
+            <Route path="/settings" element={<AdminOnly what={t('Settings')}><Settings /></AdminOnly>} />
+            <Route path="/setup" element={<AdminOnly what={t('the setup wizard')}><Wizard /></AdminOnly>} />
+            <Route path="*" element={<NotFound />} />
           </Routes>
         </main>
       </div>
+      <ToastHost />
+      <ConfirmHost />
     </div>
   );
 }

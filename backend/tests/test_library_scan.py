@@ -147,6 +147,23 @@ def test_folder_names():
     assert library_scan.folder_platform_slug("downloaded_media", slugs) is None
 
 
+def test_arcadarrs_own_folder_names_scan_back_in(library, session):
+    """A library Arcadarr filed itself ("Nintendo - Game Boy") is read back:
+    after a move to a new server, say."""
+    from arcadarr.models import Platform
+
+    gb = session.scalar(select(Platform).where(Platform.slug == "gb"))
+    folder = library / gb.folder_name
+    folder.mkdir()
+    (folder / "Fixture Quest (USA).gb").write_bytes(b"rom")
+    pairs, skipped = library_scan.plan(library, {"gb"}, library_scan.own_folder_names([gb]))
+    assert (gb.folder_name, "gb") in pairs and gb.folder_name not in skipped
+    # Without the names, the same folder is skipped (as before this fix).
+    assert gb.folder_name in library_scan.plan(library, {"gb"})[1]
+    library_scan.run(library)
+    assert library_scan.state()["per_system"][gb.folder_name]["added"] == 1
+
+
 def test_arcade_sets_skipped_and_disk_files_share_a_game(library, session):
     (library / "arcade").mkdir()
     (library / "arcade" / "sf2.zip").write_bytes(b"zip")

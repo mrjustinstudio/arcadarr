@@ -1,4 +1,6 @@
-/* PlayStation — original PS1 warm gray. Sidebar nav glyphs colored to
+/* Gray Disc (id playstation) — warm console gray, the light palette; its
+   dark one is in modes.css. Ink-dim and the accents are a shade darker than
+   the button colours so text on them reaches WCAG AA. Sidebar nav glyphs colored to
    the PS face buttons: ✕ blue, ○ red, △ green, □ purple. The faceplate
    tile pattern lives in --bg-image. */
 html[data-theme='playstation'] {
@@ -6,9 +8,9 @@ html[data-theme='playstation'] {
   --color-surface: #f3f4f7;
   --color-surface-2: #dcdfe5;
   --color-ink: #2a2a32;
-  --color-ink-dim: #6b6b78;
-  --color-accent: #4169e1;
-  --color-accent-2: #dc143c;
+  --color-ink-dim: #55555f;
+  --color-accent: #2c4fc0;
+  --color-accent-2: #b8102e;
   --color-line: rgba(0, 0, 0, 0.10);
 
   --font-display: 'Rajdhani', system-ui, sans-serif;

@@ -1,4 +1,5 @@
 import { SLOW_WORDS, searchingFor, useSlow } from '../searching.js';
+import { t } from '../i18n.js';
 
 // What every search shows while it runs, the same way in all our apps: a
 // spinner and "Searching…", pulsing placeholders shaped like the results,
@@ -15,7 +16,7 @@ export function Spinner({ className = 'size-3' }) {
 }
 
 // A spinner beside the words, for inside a button or next to a search box.
-export function Working({ children = 'Searching…' }) {
+export function Working({ children = t('Searching…') }) {
   return (
     <span className="inline-flex items-center justify-center gap-1.5">
       <Spinner />
@@ -53,12 +54,12 @@ export function SearchSays({ searching, words, className = '' }) {
   const slow = useSlow(searching);
   return (
     <div aria-live="polite">
-      {searching && !words && <span className="sr-only">Searching</span>}
+      {searching && !words && <span className="sr-only">{t('Searching')}</span>}
       {searching && words && (
         <p className={`text-xs wrap-anywhere ${className}`} style={{ color: 'var(--color-ink)' }}>{searchingFor(words)}</p>
       )}
       {searching && slow && (
-        <p className={`text-xs ${className}`} style={{ color: 'var(--color-ink)' }}>{SLOW_WORDS}</p>
+        <p className={`text-xs ${className}`} style={{ color: 'var(--color-ink)' }}>{t(SLOW_WORDS)}</p>
       )}
     </div>
   );

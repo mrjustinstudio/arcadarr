@@ -41,8 +41,10 @@ from ..models import (
     VerificationStatus,
 )
 from ..organize.rename import render_path, tokens_for
+from ..words import tr
 from . import events as events_bus
 from . import notifications as notify_service
+from .lifecycle import busy_work
 from .quality import score_edition
 
 log = logging.getLogger(__name__)
@@ -128,21 +130,59 @@ def _resolve_profile(s: Session, game: Game) -> QualityProfile | None:
 # ---------- organize ----------
 
 
+class OutsideLibrary(OSError):
+    """A rendered destination that isn't strictly inside its library folder."""
+
+
+def _inside(root: Path, path: Path) -> bool:
+    """``path`` is strictly inside ``root`` (both made absolute the same way)."""
+    return path != root and root in path.parents
+
+
 @dataclass
 class OrganizeResult:
     target: Path
     method: str  # "hardlink" | "copy" | "in-place"
 
 
-def _organise(src: Path, *, game: Game, platform: Platform, edition: Edition) -> OrganizeResult:
+def _organise(s: Session, src: Path, *, game: Game, platform: Platform, edition: Edition) -> OrganizeResult:
     """Hardlink (or copy) the source ROM into the configured library
-    layout. Returns the absolute destination path.
+    layout, inside the game's library folder (services/library_folders:
+    the game's choice, its system's, the default, then folder 1).
+    Returns the absolute destination path.
 
     When no library_dir is configured the file stays where it landed
-    and the Edition just records its current path."""
-    library_dir = settings.library_dir
+    and the Edition just records its current path. Raises OfflineFolder
+    when the folder can't be reached: the import waits, and is never
+    written somewhere else."""
+    from . import library_dir as library_dir_service
+    from . import library_folders
+
+    if settings.library_dir is None or not library_dir_service.organizes():
+        return OrganizeResult(target=src, method="in-place")
+    folder = library_folders.target_for(s, game)
+    library_dir = library_folders.path_of(folder)
     if library_dir is None:
         return OrganizeResult(target=src, method="in-place")
+    if not library_folders.online(folder, s):
+        raise library_folders.OfflineFolder(
+            tr(
+                "The library folder “{name}” can't be reached, so {title} waits until it's back.",
+                name=folder.name,
+                title=game.title,
+            )
+        )
+    if library_folders.writable(folder) is False:
+        # Only folder 1 gets here (target_for skips other folders that can't
+        # be written): wait, like an offline folder, rather than fail.
+        raise library_folders.OfflineFolder(
+            tr(
+                "Arcadarr can't write to the library folder “{name}”, so {title} waits. Mount it read-write, "
+                "or turn off Settings > Maintenance > Library > File imports into the library.",
+                name=folder.name,
+                title=game.title,
+            )
+        )
 
     template = runtime_config.get_with_fallback(LIBRARY_TEMPLATE_KEY)
     rel = render_path(
@@ -150,6 +190,11 @@ def _organise(src: Path, *, game: Game, platform: Platform, edition: Edition) ->
         tokens_for(game=game, platform=platform, edition=edition, src=src),
     )
     dst = (library_dir / rel).resolve()
+    # The written path, not the resolved one: a system folder that is a
+    # link to another drive is the owner's choice. Only what the template
+    # and metadata add must stay inside (dots-only parts are "_" already).
+    if not _inside(Path(os.path.abspath(library_dir)), Path(os.path.abspath(Path(library_dir) / rel))):
+        raise OutsideLibrary(tr("{rel} isn't inside the library folder", rel=rel))
     dst.parent.mkdir(parents=True, exist_ok=True)
 
     if dst.exists():
@@ -186,6 +231,7 @@ def _disambiguate(dst: Path) -> Path:
 # ---------- main entry ----------
 
 
+@busy_work("import")
 def import_path(
     s: Session,
     fp: Path,
@@ -247,7 +293,12 @@ def import_path(
         )
         return None
 
-    organised = _organise(fp, game=game, platform=platform, edition=staged)
+    try:
+        organised = _organise(s, fp, game=game, platform=platform, edition=staged)
+    except OutsideLibrary as e:
+        log.warning("import refused: %s", e)
+        notify_service.emit("import_failed", title=game.title, platform=platform.slug, reason=str(e))
+        return None
     staged.file_path = str(organised.target)
     s.add(staged)
 
@@ -257,7 +308,14 @@ def import_path(
         # otherwise it is left in place, as before.
         old_path = incumbent.file_path
         s.delete(incumbent)
-        if old_path:
+        from . import library_folders
+
+        folders = library_folders.state(s) if old_path else None
+        if folders is not None and (folders.read_only_path(old_path) or folders.offline_path(old_path)):
+            # Never touched in a read-only or unreachable folder: the old
+            # file stays where it is.
+            log.info("Upgrade left the old file %s in place (read-only or offline folder)", old_path)
+        elif old_path:
             from ..organize import recycle
 
             try:
@@ -284,14 +342,16 @@ def import_path(
             platform=platform.slug,
         )
     else:
+        upgrade_ctx = {"old_score": incumbent_score} if incumbent is not None else {}
         notify_service.emit(
-            "imported",
+            "upgraded" if incumbent is not None else "imported",
             title=game.title,
             platform=platform.slug,
             region=region,
             verification=v.status.value if hasattr(v.status, "value") else str(v.status),
             quality_score=new_score,
             organize_method=organised.method,
+            **upgrade_ctx,
         )
         events_bus.publish(
             "imported",
@@ -355,12 +415,25 @@ def import_grab(s: Session, grab: Grab, content_path: Path) -> Edition | None:
     return edition
 
 
+def _linked(path: Path, root: Path) -> bool:
+    """``path`` or a folder between it and ``root`` is a link."""
+    p = path
+    while p != root and p != p.parent:
+        if p.is_symlink():
+            return True
+        p = p.parent
+    return False
+
+
 def _pick_rom_file(content_path: Path, s: Session) -> Path | None:
     if not content_path.exists():
         return None
     ext_map = platform_extension_map(s)
     candidates = (
-        [content_path] if content_path.is_file() else [p for p in content_path.rglob("*") if p.is_file()]
+        [content_path]
+        if content_path.is_file()
+        # Links are skipped: one could point anywhere on the machine.
+        else [p for p in content_path.rglob("*") if p.is_file() and not _linked(p, content_path)]
     )
 
     best: tuple[int, Path] | None = None
@@ -388,7 +461,9 @@ def _pick_rom_file(content_path: Path, s: Session) -> Path | None:
 
     for archive in archive_candidates:
         target = archive.parent / f".extracted-{archive.stem}"
-        if target.exists():
+        from . import library_folders
+
+        if target.exists() and not target.is_symlink() and not library_folders.holds_a_library_folder(target):
             shutil.rmtree(target, ignore_errors=True)
         result = archives.extract(archive, target)
         if not result.ok:

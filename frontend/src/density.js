@@ -1,9 +1,23 @@
 import { useEffect, useState } from 'react';
+import { t } from './i18n.js';
 
+// label and blurb are translated each time they're read.
 export const DENSITIES = [
-  { id: 'compact',     label: 'Compact',     blurb: 'Tight padding, more content per screen.' },
-  { id: 'comfortable', label: 'Comfortable', blurb: 'Default — what every screenshot in the docs uses.' },
-  { id: 'spacious',    label: 'Spacious',    blurb: 'More breathing room, easier on tired eyes.' },
+  {
+    id: 'compact',
+    get label() { return t('Compact'); },
+    get blurb() { return t('Tight padding, more content per screen.'); },
+  },
+  {
+    id: 'comfortable',
+    get label() { return t('Comfortable'); },
+    get blurb() { return t('Default — what every screenshot in the docs uses.'); },
+  },
+  {
+    id: 'spacious',
+    get label() { return t('Spacious'); },
+    get blurb() { return t('More breathing room, easier on tired eyes.'); },
+  },
 ];
 
 const KEY = 'arcadarr-density';

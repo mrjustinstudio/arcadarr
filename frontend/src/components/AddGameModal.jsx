@@ -1,8 +1,11 @@
+import { X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useFetch } from '../useFetch.js';
 import { getJSON, postJSON } from '../api.js';
+import { imageSrc } from '../base.js';
 import { nothingFor, onceShown } from '../searching.js';
 import { GreyRows, SearchSays, Working } from './Searching.jsx';
+import { t } from '../i18n.js';
 
 /**
  * Manual Add Game flow.
@@ -41,25 +44,25 @@ export default function AddGameModal({ open, onClose, onAdded }) {
         style={{ borderLeft: '1px solid var(--color-line)' }}
         role="dialog"
         aria-modal="true"
-        aria-label="Add game"
+        aria-label={t('Add game')}
       >
         <header className="p-4 flex items-center justify-between border-b divider">
           <div>
-            <h2 className="font-display text-xl">Add game</h2>
+            <h2 className="font-display text-xl">{t('Add game')}</h2>
             <p className="font-mono text-[10px]" style={{ color: 'var(--color-ink-dim)' }}>
-              Pull metadata from a provider or enter the basics by hand.
+              {t('Pull metadata from a provider or enter the basics by hand.')}
             </p>
           </div>
           <button onClick={onClose} className="text-2xl leading-none w-11 h-11 -mr-2 shrink-0 flex items-center justify-center"
-                  aria-label="Close">×</button>
+                  aria-label={t('Close')}><X size={20} aria-hidden="true" /></button>
         </header>
 
         <div className="px-4 pt-3 flex gap-2">
           <TabButton active={tab === 'search'} onClick={() => setTab('search')}>
-            From metadata
+            {t('From metadata')}
           </TabButton>
           <TabButton active={tab === 'manual'} onClick={() => setTab('manual')}>
-            Manual
+            {t('Manual')}
           </TabButton>
         </div>
 
@@ -165,19 +168,19 @@ function SearchTab({ onAdded, onClose }) {
           ref={inputRef}
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="Title…"
+          placeholder={t('Title…')}
           className="flex-1 px-3 py-2 text-sm rounded-sm surface-2 outline-hidden"
           style={{ color: 'var(--color-ink)' }}
-          aria-label="Search title"
+          aria-label={t('Search title')}
         />
         <select
           value={platformSlug}
           onChange={(e) => setPlatformSlug(e.target.value)}
           className="px-2 py-2 text-xs font-mono rounded-sm surface-2"
           style={{ color: 'var(--color-ink)' }}
-          aria-label="Platform"
+          aria-label={t('Platform')}
         >
-          <option value="">Any platform</option>
+          <option value="">{t('Any platform')}</option>
           {(platforms ?? []).map((p) => (
             <option key={p.slug} value={p.slug}>{p.short_name ?? p.slug}</option>
           ))}
@@ -186,8 +189,7 @@ function SearchTab({ onAdded, onClose }) {
 
       {q.trim().length < 2 && (
         <p className="text-xs" style={{ color: 'var(--color-ink-dim)' }}>
-          Type at least two characters. Pick a platform if you want to narrow
-          across providers that don't always supply one.
+          {t("Type at least two characters. Pick a platform if you want to narrow across providers that don't always supply one.")}
         </p>
       )}
 
@@ -200,13 +202,14 @@ function SearchTab({ onAdded, onClose }) {
       {loading && <div className="rounded-sm surface-2"><GreyRows cover count={5} /></div>}
 
       {error && (
-        <p className="font-mono text-xs" style={{ color: '#ef4444' }}>{error}</p>
+        <p className="font-mono text-xs" style={{ color: 'var(--color-bad)' }}>{error}</p>
       )}
 
       {results && !loading && results.candidates?.length === 0 && (
         <p className="font-mono text-xs" style={{ color: 'var(--color-ink-dim)' }}>
-          <span className="wrap-anywhere">{nothingFor(asked)}</span>. Configure a
-          provider in Settings, or use the Manual tab.
+          {t('{nothing}. Configure a provider in Settings, or use the Manual tab.', {
+            nothing: <span className="wrap-anywhere">{nothingFor(asked)}</span>,
+          })}
         </p>
       )}
 
@@ -217,7 +220,7 @@ function SearchTab({ onAdded, onClose }) {
             return (
               <li key={id} className="p-3 flex gap-3 items-start">
                 {c.cover_url ? (
-                  <img src={c.cover_url} alt=""
+                  <img src={imageSrc(c.cover_url)} alt=""
                        className="w-12 h-16 object-cover rounded-sm shrink-0" />
                 ) : (
                   <div className="w-12 h-16 rounded-sm surface shrink-0" />
@@ -244,7 +247,7 @@ function SearchTab({ onAdded, onClose }) {
                   className="px-2 py-1 text-[10px] font-mono uppercase tracking-wider rounded-sm shrink-0 disabled:opacity-50"
                   style={{ background: 'var(--color-accent)', color: 'var(--color-bg)' }}
                 >
-                  {adding === id ? 'Adding…' : 'Add'}
+                  {adding === id ? t('Adding…') : t('Add')}
                 </button>
               </li>
             );
@@ -256,7 +259,7 @@ function SearchTab({ onAdded, onClose }) {
         <details className="rounded-sm surface-2 p-3 text-xs" open>
           <summary className="font-mono text-[10px] uppercase tracking-wider cursor-pointer"
                    style={{ color: 'var(--color-ink-dim)' }}>
-            Already in library ({results.library.length})
+            {t('Already in library ({count})', { count: results.library.length })}
           </summary>
           <ul className="mt-2 space-y-1">
             {results.library.map((g) => (
@@ -305,19 +308,18 @@ function ManualTab({ onAdded, onClose }) {
   return (
     <form onSubmit={submit} className="space-y-3">
       <p className="text-xs" style={{ color: 'var(--color-ink-dim)' }}>
-        For obscure titles no provider returns. You can fill in metadata later
-        from the Game drawer.
+        {t('For obscure titles no provider returns. You can fill in metadata later from the Game drawer.')}
       </p>
 
-      <Field label="Title" value={title} onChange={setTitle} required autoFocus />
+      <Field label={t('Title')} value={title} onChange={setTitle} required autoFocus />
       <PlatformSelect
         platforms={platforms} value={platformSlug} onChange={setPlatformSlug}
       />
-      <Field label="Publisher (optional)" value={publisher} onChange={setPublisher} />
-      <Field label="Developer (optional)" value={developer} onChange={setDeveloper} />
+      <Field label={t('Publisher (optional)')} value={publisher} onChange={setPublisher} />
+      <Field label={t('Developer (optional)')} value={developer} onChange={setDeveloper} />
 
       {error && (
-        <p className="font-mono text-xs" style={{ color: '#ef4444' }}>{error}</p>
+        <p className="font-mono text-xs" style={{ color: 'var(--color-bad)' }}>{error}</p>
       )}
 
       <div className="flex justify-end gap-2 pt-2">
@@ -326,7 +328,7 @@ function ManualTab({ onAdded, onClose }) {
           onClick={onClose}
           className="px-3 py-1.5 text-xs font-mono uppercase tracking-wider rounded-sm surface-2"
         >
-          Cancel
+          {t('Cancel')}
         </button>
         <button
           type="submit"
@@ -334,7 +336,7 @@ function ManualTab({ onAdded, onClose }) {
           className="px-3 py-1.5 text-xs font-mono uppercase tracking-wider rounded-sm disabled:opacity-50"
           style={{ background: 'var(--color-accent)', color: 'var(--color-bg)' }}
         >
-          {busy ? 'Adding…' : 'Add'}
+          {busy ? t('Adding…') : t('Add')}
         </button>
       </div>
     </form>
@@ -367,7 +369,7 @@ function PlatformSelect({ platforms, value, onChange }) {
     <label className="block">
       <span className="font-mono text-[10px] uppercase tracking-wider"
             style={{ color: 'var(--color-ink-dim)' }}>
-        Platform
+        {t('Platform')}
       </span>
       <select
         value={value}
@@ -376,7 +378,7 @@ function PlatformSelect({ platforms, value, onChange }) {
         className="block w-full mt-1 px-3 py-2 text-sm rounded-sm surface-2 outline-hidden"
         style={{ color: 'var(--color-ink)' }}
       >
-        <option value="">Choose a platform…</option>
+        <option value="">{t('Choose a platform…')}</option>
         {(platforms ?? []).map((p) => (
           <option key={p.slug} value={p.slug}>{p.name}</option>
         ))}

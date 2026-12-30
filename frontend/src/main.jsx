@@ -2,7 +2,11 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from 'react-router';
 import App from './App.jsx';
+import { installLanguageHeader, setLanguage, startingLanguage } from './i18n.js';
+import { coverFallback, installFetchBase, urlBase, withBase } from './base.js';
 import { applyFont } from './fonts.js';
+import { applyColorMode, watchSystemColorMode } from './colorMode.js';
+import { applyTheme } from './theme.js';
 // Fonts ship with Arcadarr: nothing loads from Google or any other site.
 // The themes' own fonts…
 import '@fontsource/orbitron/400.css';
@@ -43,23 +47,34 @@ import './themes/ghost.css';
 import './themes/playstation.css';
 import './themes/atari.css';
 import './themes/vapor.css';
+import './themes/modes.css';
 import './fonts.css';
 
+installFetchBase();
+coverFallback();
+installLanguageHeader();
 applyFont();
+applyTheme();
+applyColorMode();
+watchSystemColorMode();
 
-ReactDOM.createRoot(document.getElementById('root')).render(
-  <React.StrictMode>
-    <BrowserRouter>
-      <App />
-    </BrowserRouter>
-  </React.StrictMode>
-);
+// The words load before the first page is drawn, so it never flashes in
+// English first.
+setLanguage(startingLanguage(), { remember: false }).finally(() => {
+  ReactDOM.createRoot(document.getElementById('root')).render(
+    <React.StrictMode>
+      <BrowserRouter basename={urlBase() || undefined}>
+        <App />
+      </BrowserRouter>
+    </React.StrictMode>
+  );
+});
 
 // Register the PWA service worker. Production builds only — Vite's
 // dev server doesn't serve a hashed asset graph the SW expects.
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {
+    navigator.serviceWorker.register(withBase('/sw.js'), { scope: withBase('/') }).catch(() => {
       // Silent: failure to register the SW is never user-facing.
     });
   });

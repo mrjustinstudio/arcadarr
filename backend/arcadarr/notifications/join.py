@@ -11,6 +11,7 @@ from typing import Any
 import httpx
 
 from .. import runtime_config
+from ..words import tr
 from .base import event_title, render_default_text, test_send
 
 KEY_KEY = "notifications.join.api_key"
@@ -50,7 +51,7 @@ class JoinChannel:
             res.raise_for_status()
             data = res.json() if res.content else {}
         if data.get("success") is False:
-            raise httpx.HTTPError(f"Join: {data.get('errorMessage', 'refused')}")
+            raise httpx.HTTPError(tr("Join: {value}", value=data.get("errorMessage", "refused")))
         return True
 
     def test(self) -> tuple[bool, str]:

@@ -1,22 +1,25 @@
+import { InlinePlaceholder } from './EmptyState.jsx';
 import { useMemo, useState } from 'react';
 import { useFetch } from '../useFetch.js';
 import { postJSON } from '../api.js';
+import { confirmDialog } from '../confirm.js';
+import { N, t, tp } from '../i18n.js';
 
 // Per-system completeness against the loaded No-Intro / Redump dat
 // (backend services/dat_catalog.py): filter by any region the dat uses and
 // by kind of release, then add missing games to Wanted.
 
 const SHOW = [
-  { key: 'missing', label: 'Missing' },
-  { key: 'wanted', label: 'Wanted' },
-  { key: 'owned', label: 'Owned' },
-  { key: 'all', label: 'All' },
+  { key: 'missing', label: N('Missing') },
+  { key: 'wanted', label: N('Wanted') },
+  { key: 'owned', label: N('Owned') },
+  { key: 'all', label: N('All') },
 ];
 const MAX_ROWS = 500;
 
 const STATUS_COLOR = {
   owned: 'var(--color-accent)',
-  wanted: '#d97706',
+  wanted: 'var(--color-warn)',
   missing: 'var(--color-ink-dim)',
 };
 
@@ -60,14 +63,22 @@ export default function Completeness({ platform, onClose }) {
 
   async function want(titles) {
     if (!titles.length) return;
-    if (titles.length > 50 && !window.confirm(`Add ${titles.length} games to Wanted? Arcadarr will start searching for them.`)) {
+    if (
+      titles.length > 50 &&
+      !(await confirmDialog({
+        title: tp(titles.length, 'Add {n} game to Wanted?', 'Add {n} games to Wanted?'),
+        body: t('Arcadarr will start searching for them.'),
+        confirmLabel: t('Add to Wanted'),
+        danger: false,
+      }))
+    ) {
       return;
     }
     setBusy(true);
     setMessage(null);
     try {
       const r = await postJSON(`/api/platforms/${encodeURIComponent(platform.slug)}/completeness/want`, { titles });
-      setMessage(`Added ${r.added} game${r.added === 1 ? '' : 's'} to Wanted.`);
+      setMessage(tp(r.added, 'Added {n} game to Wanted.', 'Added {n} games to Wanted.'));
       setSelected(new Set());
       refetch();
     } catch (e) {
@@ -81,28 +92,27 @@ export default function Completeness({ platform, onClose }) {
   const pct = total ? Math.round(((data?.owned ?? 0) / total) * 100) : 0;
 
   return (
-    <section className="surface rounded-lg p-4 mb-4" aria-label={`${platform.name} completeness`}>
+    <section className="surface rounded-lg p-4 mb-4" aria-label={t('{name} completeness', { name: platform.name })}>
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h2 className="font-display text-lg">{platform.name}: completeness</h2>
+          <h2 className="font-display text-lg">{t('{name}: completeness', { name: platform.name })}</h2>
           <p className="font-mono text-xs mt-1" style={{ color: 'var(--color-ink-dim)' }}>
-            {data?.dats?.length ? `Against ${data.dats.join(', ')}` : loading ? 'Loading…' : ''}
+            {data?.dats?.length ? t('Against {dats}', { dats: data.dats.join(', ') }) : loading ? <InlinePlaceholder /> : ''}
           </p>
         </div>
         <button
           onClick={onClose}
           className="px-2 py-1 rounded-sm text-[10px] font-mono uppercase tracking-wider surface-2"
         >
-          Close
+          {t('Close')}
         </button>
       </div>
 
-      {error && <p className="text-sm mt-3" style={{ color: '#dc2626' }}>{String(error.message ?? error)}</p>}
+      {error && <p className="text-sm mt-3" style={{ color: 'var(--color-bad)' }}>{String(error.message ?? error)}</p>}
 
       {data && data.dats.length === 0 && (
         <p className="text-sm mt-3" style={{ color: 'var(--color-ink-dim)' }}>
-          No dat file is loaded for this system. Add its No-Intro or Redump dat under Settings → Maintenance →
-          Verification dats.
+          {t('No dat file is loaded for this system. Add its No-Intro or Redump dat under Settings → Maintenance → Verification dats.')}
         </p>
       )}
 
@@ -110,7 +120,7 @@ export default function Completeness({ platform, onClose }) {
         <>
           <div className="mt-4">
             <div className="font-mono text-[10px] uppercase tracking-wider mb-1" style={{ color: 'var(--color-ink-dim)' }}>
-              Regions
+              {t('Regions')}
             </div>
             <div className="flex flex-wrap gap-1">
               <button
@@ -119,7 +129,7 @@ export default function Completeness({ platform, onClose }) {
                 className="px-2 py-1 rounded-sm text-xs surface-2"
                 style={regions.size === 0 ? { background: 'var(--color-accent)', color: 'var(--color-bg)' } : undefined}
               >
-                All regions
+                {t('All regions')}
               </button>
               {data.regions.map((r) => (
                 <button
@@ -135,13 +145,13 @@ export default function Completeness({ platform, onClose }) {
             </div>
             <label className="flex items-center gap-2 mt-2 text-xs">
               <input type="checkbox" checked={worldCounts} onChange={(e) => setWorldCounts(e.target.checked)} />
-              World releases count for every region
+              {t('World releases count for every region')}
             </label>
           </div>
 
           <div className="mt-4">
             <div className="font-mono text-[10px] uppercase tracking-wider mb-1" style={{ color: 'var(--color-ink-dim)' }}>
-              Also include
+              {t('Also include')}
             </div>
             <div className="flex flex-wrap gap-x-4 gap-y-1">
               {data.kinds.map((k) => (
@@ -160,7 +170,12 @@ export default function Completeness({ platform, onClose }) {
           <div className="mt-4">
             <div className="flex items-center justify-between text-xs font-mono">
               <span>
-                {data.owned} owned · {data.wanted} wanted · {data.missing} missing · {total} games
+                {t('{owned} owned · {wanted} wanted · {missing} missing · {total} games', {
+                  owned: data.owned,
+                  wanted: data.wanted,
+                  missing: data.missing,
+                  total,
+                })}
               </span>
               <span>{pct}%</span>
             </div>
@@ -178,31 +193,31 @@ export default function Completeness({ platform, onClose }) {
                 className="px-2 py-1 rounded-sm text-xs font-mono uppercase tracking-wider surface-2"
                 style={show === s.key ? { background: 'var(--color-accent)', color: 'var(--color-bg)' } : undefined}
               >
-                {s.label}
+                {t(s.label)}
               </button>
             ))}
             <input
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="Search titles"
-              aria-label="Search titles"
+              placeholder={t('Search titles')}
+              aria-label={t('Search titles')}
               className="px-2 py-1 text-xs rounded-sm surface-2 outline-hidden w-44"
             />
             <div className="flex-1" />
             <button
               onClick={() => want([...selected])}
               disabled={busy || selected.size === 0}
-              className="px-3 py-1.5 rounded-sm text-xs font-mono uppercase tracking-wider surface-2 disabled:opacity-50"
+              className="admin-only px-3 py-1.5 rounded-sm text-xs font-mono uppercase tracking-wider surface-2 disabled:opacity-50"
             >
-              Want selected ({selected.size})
+              {t('Want selected ({count})', { count: selected.size })}
             </button>
             <button
               onClick={() => want(missingShown.map((i) => i.title))}
               disabled={busy || missingShown.length === 0}
-              className="px-3 py-1.5 rounded-sm text-xs font-mono uppercase tracking-wider disabled:opacity-50"
+              className="admin-only px-3 py-1.5 rounded-sm text-xs font-mono uppercase tracking-wider disabled:opacity-50"
               style={{ background: 'var(--color-accent)', color: 'var(--color-bg)' }}
             >
-              Want all missing shown ({missingShown.length})
+              {t('Want all missing shown ({count})', { count: missingShown.length })}
             </button>
           </div>
           {message && <p className="text-xs mt-2">{message}</p>}
@@ -213,7 +228,7 @@ export default function Completeness({ platform, onClose }) {
                 <label className="tap-area">
                   <input
                     type="checkbox"
-                    aria-label={`Select ${i.title}`}
+                    aria-label={t('Select {title}', { title: i.title })}
                     disabled={i.status !== 'missing'}
                     checked={selected.has(i.title)}
                     onChange={() => setSelected((s) => toggled(s, i.title))}
@@ -233,11 +248,11 @@ export default function Completeness({ platform, onClose }) {
             ))}
             {rows.length > MAX_ROWS && (
               <p className="font-mono text-xs" style={{ color: 'var(--color-ink-dim)' }}>
-                Showing the first {MAX_ROWS} of {rows.length}. Narrow it with regions or search.
+                {t('Showing the first {max} of {count}. Narrow it with regions or search.', { max: MAX_ROWS, count: rows.length })}
               </p>
             )}
             {rows.length === 0 && !loading && (
-              <p className="text-sm" style={{ color: 'var(--color-ink-dim)' }}>Nothing here with these filters.</p>
+              <p className="text-sm" style={{ color: 'var(--color-ink-dim)' }}>{t('Nothing here with these filters.')}</p>
             )}
           </div>
         </>

@@ -323,10 +323,65 @@ describe('Games page multi-disc filter', () => {
       </MemoryRouter>,
     );
     expect(await screen.findByText('5 discs')).toBeDefined();
-    fireEvent.click(screen.getByRole('button', { name: 'Multi-disc' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Filter' }));
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Several discs' }));
     await waitFor(() => {
       const urls = fetch.mock.calls.map((c) => String(c[0]));
       expect(urls.some((u) => u.startsWith('/api/games?') && u.includes('multi_disc=true'))).toBe(true);
     });
+  });
+});
+
+describe('Games page toolbar', () => {
+  function showGames() {
+    route('/api/platforms', [{ id: 1, slug: 'snes', short_name: 'SNES', name: 'Super Nintendo' }]);
+    route('/api/games', [
+      { id: 7, title: 'Fixture Quest', slug: 'fixture-quest', platform_id: 1, monitored: true, status: 'owned',
+        release_date: '1994-03-01', description: 'A made-up adventure.' },
+    ]);
+    render(
+      <MemoryRouter>
+        <Games />
+      </MemoryRouter>,
+    );
+  }
+
+  it('switches to Overview and Table, and keeps the choice for next time', async () => {
+    localStorage.removeItem('arcadarr.games.view');
+    showGames();
+    await screen.findAllByText('Fixture Quest');
+    fireEvent.click(screen.getByRole('button', { name: 'View' }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Overview' }));
+    expect(await screen.findByText('A made-up adventure.')).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: 'View' }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Table' }));
+    expect(await screen.findByRole('columnheader', { name: 'System' })).toBeDefined();
+    expect(screen.getByRole('cell', { name: 'Super Nintendo' })).toBeDefined();
+    expect(JSON.parse(localStorage.getItem('arcadarr.games.view'))).toBe('table');
+    localStorage.removeItem('arcadarr.games.view');
+  });
+
+  it('asks the server to sort, so paging follows the order', async () => {
+    localStorage.removeItem('arcadarr.games.sort');
+    showGames();
+    await screen.findAllByText('Fixture Quest');
+    fireEvent.click(screen.getByRole('button', { name: 'Sort' }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Date added' }));
+    await waitFor(() => {
+      const urls = fetch.mock.calls.map((c) => String(c[0]));
+      expect(urls.some((u) => u.startsWith('/api/games?') && u.includes('sort=added'))).toBe(true);
+    });
+    localStorage.removeItem('arcadarr.games.sort');
+  });
+
+  it('Esc closes a menu and gives focus back to its button', async () => {
+    showGames();
+    await screen.findAllByText('Fixture Quest');
+    const view = screen.getByRole('button', { name: 'View' });
+    fireEvent.click(view);
+    const menu = screen.getByRole('menu', { name: 'View' });
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(view);
   });
 });

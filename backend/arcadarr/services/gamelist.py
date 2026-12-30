@@ -13,7 +13,9 @@ Where the file goes:
 
 - ``gamelist.directory`` empty: next to the ROMs, in
   ``<library>/<platform folder>/gamelist.xml`` (RetroPie, Batocera and
-  ES-DE with "legacy gamelist file location" on).
+  ES-DE with "legacy gamelist file location" on). With several library
+  folders, one in each writable folder that holds the system, listing the
+  ROMs in that folder. Read-only folders are never written to.
 - ``gamelist.directory`` set: ``<directory>/<platform folder>/gamelist.xml``.
   ES-DE keeps its gamelists apart from the ROMs, in
   ``~/ES-DE/gamelists/<system>/``, and its system folders are named like
@@ -46,6 +48,8 @@ from sqlalchemy.orm import Session
 from .. import runtime_config
 from ..config import settings
 from ..models import Edition, Game, Platform
+from ..words import tr
+from .lifecycle import busy_work
 
 log = logging.getLogger(__name__)
 
@@ -194,12 +198,63 @@ def target_for(platform: Platform) -> Path | None:
     return rom_dir / "gamelist.xml" if rom_dir is not None else None
 
 
+def _places(s: Session, platform: Platform) -> list[tuple[Path, Path]] | dict:
+    """(ROM folder, gamelist path) for each library folder that holds this
+    system: folder 1 always, and any other folder with a folder for the
+    system. Read-only and unreachable folders are left out (never written
+    to). With ``gamelist.directory`` set there is one gamelist per system,
+    for folder 1, as before."""
+    from . import library_folders
+
+    folder = (platform.folder_name or "").strip()
+    rom_dir, target = rom_dir_for(platform), target_for(platform)
+    if rom_dir is None or target is None or not folder:
+        return {
+            "ok": False,
+            "platform": platform.slug,
+            "error": tr("No library folder is set for this platform"),
+        }
+    if str(runtime_config.get_with_fallback(DIRECTORY_KEY) or "").strip():
+        return [(rom_dir, target)]
+    state = library_folders.state(s)
+    out: list[tuple[Path, Path]] = []
+    for f in state.folders:
+        root = library_folders.path_of(f)
+        if root is None or f.read_only or f.id in state.offline_ids:
+            continue
+        here = root / folder
+        if f.id == library_folders.MAIN_ID or here.is_dir():
+            out.append((here, here / "gamelist.xml"))
+    if not out:
+        return {
+            "ok": False,
+            "platform": platform.slug,
+            "error": tr("The library folder for this system is read-only or can't be reached"),
+        }
+    return out
+
+
+@busy_work("gamelist.xml")
 def write_platform(s: Session, platform: Platform) -> dict:
-    """Write (merge) the gamelist for one platform. Never raises."""
-    rom_dir = rom_dir_for(platform)
-    target = target_for(platform)
-    if rom_dir is None or target is None:
-        return {"ok": False, "platform": platform.slug, "error": "No library folder is set for this platform"}
+    """Write (merge) the gamelist for one platform, one per library folder
+    that holds it. Never raises."""
+    places = _places(s, platform)
+    if isinstance(places, dict):
+        return places
+    results = [_write_one(s, platform, rom_dir, target) for rom_dir, target in places]
+    if len(results) == 1:
+        return results[0]
+    return {
+        "ok": all(r.get("ok") for r in results),
+        "platform": platform.slug,
+        "path": results[0].get("path"),
+        "games": sum(r.get("games", 0) for r in results),
+        "error": next((r["error"] for r in results if r.get("error")), None),
+        "folders": results,
+    }
+
+
+def _write_one(s: Session, platform: Platform, rom_dir: Path, target: Path) -> dict:
     try:
         existing = None
         if target.exists():
@@ -210,14 +265,14 @@ def write_platform(s: Session, platform: Platform) -> dict:
                     "ok": False,
                     "platform": platform.slug,
                     "path": str(target),
-                    "error": f"The existing gamelist.xml doesn't parse, so it was left alone ({e})",
+                    "error": tr("The existing gamelist.xml doesn't parse, so it was left alone ({e})", e=e),
                 }
             if existing.tag != "gameList":
                 return {
                     "ok": False,
                     "platform": platform.slug,
                     "path": str(target),
-                    "error": "The existing file isn't a gameList, so it was left alone",
+                    "error": tr("The existing file isn't a gameList, so it was left alone"),
                 }
         entries = _entries(s, platform, rom_dir)
         text = _serialise(_build_tree(entries, existing))

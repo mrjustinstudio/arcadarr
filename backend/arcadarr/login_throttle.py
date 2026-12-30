@@ -82,3 +82,41 @@ class LoginThrottle:
     def succeeded(self, client: str) -> None:
         with self._lock:
             self._fails.pop(client, None)
+
+
+class NameSlowdown:
+    """Wrong passwords for one name make the next tries for that name wait
+    longer (up to ``max_delay`` seconds), but never lock it: a stranger
+    guessing at the owner's name can't keep the owner out, only make each
+    try a few seconds slower. A correct password clears the count."""
+
+    def __init__(
+        self, *, free: int = 3, max_delay: float = 8.0, window: float = WINDOW_SECONDS, clock=time.monotonic
+    ):
+        self.free = free
+        self.max_delay = max_delay
+        self.window = window
+        self._clock = clock
+        self._fails: dict[str, deque[float]] = {}
+        self._lock = Lock()
+
+    def delay(self, name: str) -> float:
+        key = (name or "").strip().lower()
+        now = self._clock()
+        with self._lock:
+            q = self._fails.get(key)
+            if not q:
+                return 0.0
+            while q and now - q[0] > self.window:
+                q.popleft()
+            over = len(q) - self.free
+            return 0.0 if over < 0 else min(self.max_delay, 0.5 * 2**over)
+
+    def failed(self, name: str) -> None:
+        key = (name or "").strip().lower()
+        with self._lock:
+            self._fails.setdefault(key, deque()).append(self._clock())
+
+    def succeeded(self, name: str) -> None:
+        with self._lock:
+            self._fails.pop((name or "").strip().lower(), None)

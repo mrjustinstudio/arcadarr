@@ -15,6 +15,7 @@ from typing import Any
 import httpx
 
 from .. import runtime_config
+from ..words import tr
 from .base import GameCandidate
 
 API_ROOT = "https://api.mobygames.com/v1"
@@ -96,13 +97,13 @@ class MobyGamesProvider:
     def test_connection(self) -> tuple[bool, str]:
         try:
             self._get("/games", {"title": "mario", "limit": 1})
-            return True, "Connected to MobyGames."
+            return True, tr("Connected to MobyGames.")
         except httpx.HTTPStatusError as e:
-            return False, f"HTTP {e.response.status_code} from MobyGames."
+            return False, tr("HTTP {status_code} from MobyGames.", status_code=e.response.status_code)
         except httpx.HTTPError as e:
-            return False, f"Network error: {e!s}"
+            return False, tr("Network error: {e}", e=e)
         except Exception as e:  # pragma: no cover
-            return False, f"Unexpected error: {e!s}"
+            return False, tr("Unexpected error: {e}", e=e)
 
     # ---------- mapping ----------
 

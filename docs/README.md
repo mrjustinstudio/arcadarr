@@ -75,13 +75,16 @@ These don't exist yet but live here when they do:
 
 - [`architecture.md`](architecture.md) — eight background loops, the
   pluggable provider Protocols, the Setting key/value store, etc.
-- [`auth.md`](auth.md) — how forms-auth + named API keys + rate
+- [`auth.md`](auth.md) — people and roles (Admin, User), how forms-auth + named API keys + rate
   limiting fit together, recovery via `arcadarr reset-auth`.
 - [`backup.md`](backup.md) — encrypted-backup format, decrypt script,
   restore workflow.
 - [`recommendations.md`](recommendations.md) — Trash Guides-style
   cookbook for quality profiles + indexer settings.
+- [`moving-over.md`](moving-over.md) — moving over from ES-DE, LaunchBox
+  or RomM, and saving your things to leave.
 - [`migrating-to-postgres.md`](migrating-to-postgres.md) — moving an
-  existing SQLite install onto `ARCADARR_DATABASE_URL`.
+  existing SQLite install onto `ARCADARR_DATABASE_URL`. Doesn't work yet:
+  no release includes a Postgres driver.
 
 PRs welcome — see the project root's `CONTRIBUTING.md`.

@@ -74,6 +74,10 @@ def test_status_default(client):
         "authenticated": True,  # auth not required → effectively authenticated
         "setup_required": False,
         "local_bypass": False,
+        "user": None,
+        "name_required": False,
+        "reset_for": None,
+        "bypass_warning": False,
     }
 
 

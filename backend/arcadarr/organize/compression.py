@@ -24,6 +24,8 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..words import tr
+
 # Per-platform default compression. Operators can override by setting
 # QualityProfile.compress_format = "chd" | "rvz" | "none" (None falls
 # back to the platform default).
@@ -76,12 +78,12 @@ def available_tools() -> dict[str, dict]:
         "chd": {
             "available": chdman is not None,
             "binary": chdman,
-            "hint": None if chdman else "Install MAME's chdman (mame-tools / brew install rom-tools).",
+            "hint": None if chdman else tr("Install MAME's chdman (mame-tools / brew install rom-tools)."),
         },
         "rvz": {
             "available": dolphin is not None,
             "binary": dolphin,
-            "hint": None if dolphin else "Install Dolphin emulator's DolphinTool (dolphin-tool).",
+            "hint": None if dolphin else tr("Install Dolphin emulator's DolphinTool (dolphin-tool)."),
         },
     }
 
@@ -113,7 +115,7 @@ def _run_chdman(source: Path, target: Path, *, timeout: int) -> CompressionResul
             ok=False,
             skipped=True,
             format="chd",
-            error="chdman not found on PATH (skipping compression).",
+            error=tr("chdman not found on PATH (skipping compression)."),
         )
     # ``chdman createcd`` for cue/iso, ``createdvd`` for DVD images.
     # We sniff the source extension; .iso/.cue → createcd, .gcm/.iso
@@ -135,7 +137,7 @@ def _run_chdman(source: Path, target: Path, *, timeout: int) -> CompressionResul
         return CompressionResult(
             ok=False,
             format="chd",
-            error=f"chdman timed out after {timeout}s",
+            error=tr("chdman timed out after {timeout}s", timeout=timeout),
         )
     if proc.returncode != 0:
         return CompressionResult(
@@ -147,7 +149,7 @@ def _run_chdman(source: Path, target: Path, *, timeout: int) -> CompressionResul
         return CompressionResult(
             ok=False,
             format="chd",
-            error="chdman exited 0 but output file is missing.",
+            error=tr("chdman exited 0 but output file is missing."),
         )
     return CompressionResult(
         ok=True,
@@ -165,7 +167,7 @@ def _run_dolphin(source: Path, target: Path, *, timeout: int) -> CompressionResu
             ok=False,
             skipped=True,
             format="rvz",
-            error="DolphinTool not found on PATH (skipping compression).",
+            error=tr("DolphinTool not found on PATH (skipping compression)."),
         )
     cmd = [
         binary,
@@ -191,7 +193,7 @@ def _run_dolphin(source: Path, target: Path, *, timeout: int) -> CompressionResu
         return CompressionResult(
             ok=False,
             format="rvz",
-            error=f"DolphinTool timed out after {timeout}s",
+            error=tr("DolphinTool timed out after {timeout}s", timeout=timeout),
         )
     if proc.returncode != 0:
         return CompressionResult(
@@ -203,7 +205,7 @@ def _run_dolphin(source: Path, target: Path, *, timeout: int) -> CompressionResu
         return CompressionResult(
             ok=False,
             format="rvz",
-            error="DolphinTool exited 0 but output file is missing.",
+            error=tr("DolphinTool exited 0 but output file is missing."),
         )
     return CompressionResult(
         ok=True,
@@ -232,14 +234,14 @@ def compress(
     after this call returns ``ok=True``.
     """
     if not source.exists():
-        return CompressionResult(ok=False, format=fmt, error=f"Source not found: {source}")
+        return CompressionResult(ok=False, format=fmt, error=tr("Source not found: {source}", source=source))
 
     fmt = fmt.lower()
     if fmt not in ("chd", "rvz"):
         return CompressionResult(
             ok=False,
             format=fmt,
-            error=f"Unsupported compression format: {fmt!r}",
+            error=tr("Unsupported compression format: {fmt}", fmt=repr(fmt)),
         )
 
     out_dir = output_dir if output_dir is not None else source.parent

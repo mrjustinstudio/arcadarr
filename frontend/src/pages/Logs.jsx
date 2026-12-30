@@ -1,22 +1,28 @@
+import { Filter, Radio, RefreshCw, Trash2 } from 'lucide-react';
+import PageToolbar, { MenuHeading, MenuRadio, ToolbarButton, ToolbarMenu } from '../components/PageToolbar.jsx';
+import { InlinePlaceholder } from '../components/EmptyState.jsx';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { del, getJSON } from '../api.js';
+import { withBase } from '../base.js';
+import { confirmDialog } from '../confirm.js';
+import { N, t, tp } from '../i18n.js';
 
 // Arcadarr's recent log lines (services/logbuffer.py), newest first.
 // Secrets are already replaced with *** on the server.
 
 const LEVEL_OPTIONS = [
-  { value: '', label: 'All levels' },
-  { value: 'INFO', label: 'Info and up' },
-  { value: 'WARNING', label: 'Warnings and errors' },
-  { value: 'ERROR', label: 'Errors only' },
+  { value: '', label: N('All levels') },
+  { value: 'INFO', label: N('Info and up') },
+  { value: 'WARNING', label: N('Warnings and errors') },
+  { value: 'ERROR', label: N('Errors only') },
 ];
 
 const LEVEL_COLOR = {
   DEBUG: 'var(--color-ink-dim)',
   INFO: 'var(--color-accent)',
-  WARNING: '#d97706',
-  ERROR: '#dc2626',
-  CRITICAL: '#dc2626',
+  WARNING: 'var(--color-warn)',
+  ERROR: 'var(--color-bad)',
+  CRITICAL: 'var(--color-bad)',
 };
 
 const PAGE = 200;
@@ -118,7 +124,12 @@ export default function Logs() {
   }
 
   async function clear() {
-    if (!window.confirm('Empty the list on this page? Log files are kept.')) return;
+    const ok = await confirmDialog({
+      title: t('Empty the list on this page?'),
+      body: t('The log files are kept.'),
+      confirmLabel: t('Empty the list'),
+    });
+    if (!ok) return;
     await del('/api/system/logs');
     setOpen(new Set());
     load();
@@ -139,55 +150,52 @@ export default function Logs() {
     <div>
       <div className="flex items-end justify-between mb-4 gap-3 flex-wrap">
         <div>
-          <h1 className="font-display text-2xl tracking-wider">Logs</h1>
+          <h1 className="font-display text-2xl tracking-wider">{t('Logs')}</h1>
           <p className="font-mono text-xs mt-1" style={{ color: 'var(--color-ink-dim)' }}>
             {meta
-              ? `${meta.kept} of the last ${meta.capacity} lines kept · ${counts.ERROR ?? 0} errors · ${counts.WARNING ?? 0} warnings`
-              : 'Loading…'}
+              ? [
+                  tp(meta.capacity ?? 0, '{kept} of the last {n} lines kept', '{kept} of the last {n} lines kept', { kept: meta.kept }),
+                  tp(counts.ERROR ?? 0, '{n} errors', '{n} errors'),
+                  tp(counts.WARNING ?? 0, '{n} warnings', '{n} warnings'),
+                ].join(' · ')
+              : <InlinePlaceholder width="16rem" />}
           </p>
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <select
-            value={level}
-            onChange={(e) => setLevel(e.target.value)}
-            className="px-2 py-1.5 text-xs rounded-sm surface-2"
-            aria-label="Minimum level"
-          >
-            {LEVEL_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>{o.label}</option>
-            ))}
-          </select>
-          <input
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Search"
-            className="px-2 py-1.5 text-xs rounded-sm surface-2 outline-hidden w-40"
-            aria-label="Search the log"
-          />
-          <label className="flex items-center gap-1 text-xs">
-            <input type="checkbox" checked={live} onChange={(e) => setLive(e.target.checked)} />
-            Live
-          </label>
-          <button
-            onClick={load}
-            className="px-3 py-1.5 rounded-sm text-xs font-mono uppercase tracking-wider surface-2"
-          >
-            Refresh
-          </button>
-          <button
-            onClick={clear}
-            className="px-3 py-1.5 rounded-sm text-xs font-mono uppercase tracking-wider surface-2"
-          >
-            Clear
-          </button>
-        </div>
+      </div>
+      <PageToolbar
+        label={t('Logs')}
+        actions={
+          <>
+            <ToolbarButton icon={RefreshCw} label={t('Refresh')} onClick={load} />
+            <ToolbarButton icon={Radio} label={t('Live')} active={live} onClick={() => setLive((v) => !v)}
+                           title={t("Show new lines as they're written")} />
+            <ToolbarButton icon={Trash2} label={t('Clear')} onClick={clear} />
+          </>
+        }
+      >
+        <ToolbarMenu icon={Filter} label={t('Filter')} badge={level !== 'INFO' ? 1 : null}>
+          <MenuHeading>{t('Show')}</MenuHeading>
+          {LEVEL_OPTIONS.map((o) => (
+            <MenuRadio key={o.value} checked={level === o.value} onSelect={() => setLevel(o.value)}>{t(o.label)}</MenuRadio>
+          ))}
+        </ToolbarMenu>
+      </PageToolbar>
+      <div className="mb-3">
+        <input
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder={t('Search the log')}
+          className="px-3 text-sm rounded-md surface-2 outline-hidden w-64"
+          style={{ minHeight: 36 }}
+          aria-label={t('Search the log')}
+        />
       </div>
 
       {error && (
         <p className="text-sm mb-3" style={{ color: LEVEL_COLOR.ERROR }}>{error}</p>
       )}
       {!error && meta && rows.length === 0 && (
-        <p className="text-sm" style={{ color: 'var(--color-ink-dim)' }}>No log lines match.</p>
+        <p className="text-sm" style={{ color: 'var(--color-ink-dim)' }}>{t('No log lines match.')}</p>
       )}
 
       <div className="surface rounded-sm font-mono text-xs divide-y" style={{ borderColor: 'var(--color-line, transparent)' }}>
@@ -204,7 +212,7 @@ export default function Logs() {
               <span className="flex-1 min-w-0 break-words whitespace-pre-wrap">{r.message}</span>
               {r.exception && (
                 <button onClick={() => toggle(r.id)} className="shrink-0 underline">
-                  {open.has(r.id) ? 'Hide' : 'Details'}
+                  {open.has(r.id) ? t('Hide') : t('Details')}
                 </button>
               )}
             </div>
@@ -220,20 +228,20 @@ export default function Logs() {
           onClick={loadOlder}
           className="mt-3 px-3 py-1.5 rounded-sm text-xs font-mono uppercase tracking-wider surface-2"
         >
-          Load older
+          {t('Load older')}
         </button>
       )}
 
       <section className="mt-8">
-        <h2 className="font-display text-lg tracking-wider">Log files</h2>
+        <h2 className="font-display text-lg tracking-wider">{t('Log files')}</h2>
         <p className="font-mono text-xs mt-1 mb-3 [overflow-wrap:anywhere]" style={{ color: 'var(--color-ink-dim)' }}>
           {files?.folder
-            ? `Kept across restarts in ${files.folder} (2 MB each, 5 older copies).`
-            : 'Log files are off: the data folder is not writable.'}
+            ? t('Kept across restarts in {folder} (2 MB each, 5 older copies).', { folder: files.folder })
+            : t('Log files are off: the data folder is not writable.')}
         </p>
         {(files?.files ?? []).map((f) => (
           <div key={f.name} className="flex items-center gap-3 text-sm py-1">
-            <a href={`/api/system/logs/files/${encodeURIComponent(f.name)}`} download={f.name} className="underline">
+            <a href={withBase(`/api/system/logs/files/${encodeURIComponent(f.name)}`)} download={f.name} className="underline">
               {f.name}
             </a>
             <span className="font-mono text-xs" style={{ color: 'var(--color-ink-dim)' }}>

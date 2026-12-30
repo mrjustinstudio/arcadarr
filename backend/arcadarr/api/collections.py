@@ -5,12 +5,14 @@ from __future__ import annotations
 import re
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import insert, select
 from sqlalchemy.orm import Session
 
 from ..db import SessionLocal
 from ..models import Collection, Game, collection_game
+from ..words import tr
+from .schemas import refuse_null
 
 router = APIRouter(prefix="/api/collections", tags=["collections"])
 
@@ -31,8 +33,10 @@ class CollectionIn(BaseModel):
 
 
 class CollectionPatch(BaseModel):
-    name: str | None = None
-    description: str | None = None
+    name: str | None = Field(default=None, max_length=128)
+    description: str | None = Field(default=None, max_length=100_000)
+
+    _not_null = field_validator("name")(refuse_null)
 
 
 class CollectionOut(BaseModel):
@@ -72,7 +76,7 @@ def list_collections(s: Session = Depends(_session)) -> list[CollectionOut]:
 def create_collection(payload: CollectionIn, s: Session = Depends(_session)) -> CollectionOut:
     slug = _slugify(payload.name)
     if s.scalar(select(Collection).where(Collection.slug == slug)):
-        raise HTTPException(status_code=409, detail="A collection with that name exists.")
+        raise HTTPException(status_code=409, detail=tr("A collection with that name exists."))
     row = Collection(slug=slug, name=payload.name, description=payload.description)
     s.add(row)
     s.commit()
@@ -84,7 +88,7 @@ def create_collection(payload: CollectionIn, s: Session = Depends(_session)) -> 
 def patch_collection(cid: int, payload: CollectionPatch, s: Session = Depends(_session)) -> CollectionOut:
     row = s.get(Collection, cid)
     if row is None:
-        raise HTTPException(status_code=404, detail="Not found")
+        raise HTTPException(status_code=404, detail=tr("Not found"))
     data = payload.model_dump(exclude_unset=True)
     if "name" in data:
         row.name = data["name"]
@@ -110,7 +114,7 @@ def patch_collection(cid: int, payload: CollectionPatch, s: Session = Depends(_s
 def delete_collection(cid: int, s: Session = Depends(_session)) -> None:
     row = s.get(Collection, cid)
     if row is None:
-        raise HTTPException(status_code=404, detail="Not found")
+        raise HTTPException(status_code=404, detail=tr("Not found"))
     s.delete(row)
     s.commit()
 
@@ -119,14 +123,15 @@ def delete_collection(cid: int, s: Session = Depends(_session)) -> None:
 def list_games(cid: int, s: Session = Depends(_session)) -> dict:
     row = s.get(Collection, cid)
     if row is None:
-        raise HTTPException(status_code=404, detail="Not found")
+        raise HTTPException(status_code=404, detail=tr("Not found"))
     game_ids = [
         gid
         for (gid,) in s.execute(
             select(collection_game.c.game_id).where(collection_game.c.collection_id == cid)
         ).all()
     ]
-    games = s.scalars(select(Game).where(Game.id.in_(game_ids))).all() if game_ids else []
+    members = select(collection_game.c.game_id).where(collection_game.c.collection_id == cid)
+    games = s.scalars(select(Game).where(Game.id.in_(members))).all() if game_ids else []
     return {
         "collection": {"id": row.id, "slug": row.slug, "name": row.name},
         "games": [
@@ -146,11 +151,12 @@ class GameMembership(BaseModel):
     game_ids: list[int]
 
 
-@router.post("/{cid}/games")
+# The ids of a whole big library.
+@router.post("/{cid}/games", max_body_size=8 * 1024 * 1024)
 def add_games(cid: int, payload: GameMembership, s: Session = Depends(_session)) -> dict:
     row = s.get(Collection, cid)
     if row is None:
-        raise HTTPException(status_code=404, detail="Not found")
+        raise HTTPException(status_code=404, detail=tr("Not found"))
     existing = {
         gid
         for (gid,) in s.execute(
@@ -191,7 +197,8 @@ def set_monitor(cid: int, payload: MonitorPayload, s: Session = Depends(_session
     ]
     if not game_ids:
         return {"affected": 0}
-    rows = s.scalars(select(Game).where(Game.id.in_(game_ids))).all()
+    members = select(collection_game.c.game_id).where(collection_game.c.collection_id == cid)
+    rows = s.scalars(select(Game).where(Game.id.in_(members))).all()
     for r in rows:
         r.monitored = payload.monitored
     s.commit()

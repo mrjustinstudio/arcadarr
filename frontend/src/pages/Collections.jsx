@@ -1,6 +1,10 @@
+import { X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useFetch } from '../useFetch.js';
 import { postJSON, patchJSON, del } from '../api.js';
+import { confirmDialog } from '../confirm.js';
+import { useIsAdmin } from '../useAuth.js';
+import { t, tp } from '../i18n.js';
 
 export default function Collections() {
   const { data: collections, refetch } = useFetch('/api/collections');
@@ -27,7 +31,12 @@ export default function Collections() {
   }
 
   async function remove(id) {
-    if (!confirm('Delete this collection? Game memberships are removed; the games themselves stay.')) return;
+    const ok = await confirmDialog({
+      title: t('Delete this collection?'),
+      body: t('The games stay in the library; only the collection goes.'),
+      confirmLabel: t('Delete'),
+    });
+    if (!ok) return;
     await del(`/api/collections/${id}`);
     if (selected === id) setSelected(null);
     refetch();
@@ -36,18 +45,18 @@ export default function Collections() {
   return (
     <div>
       <div className="mb-4">
-        <h1 className="font-display text-2xl tracking-wider">Collections</h1>
+        <h1 className="font-display text-2xl tracking-wider">{t('Collections')}</h1>
         <p className="font-mono text-xs mt-1" style={{ color: 'var(--color-ink-dim)' }}>
-          Operator-curated groupings — JRPGs, GOTY 2025, kid-safe, etc.
+          {t('Operator-curated groupings — JRPGs, GOTY 2025, kid-safe, etc.')}
         </p>
       </div>
 
       <div className="grid md:grid-cols-[280px_1fr] gap-4">
         <aside className="space-y-2">
-          <form onSubmit={create} className="flex items-center gap-2">
+          <form onSubmit={create} className="admin-only flex items-center gap-2">
             <input
               value={name} onChange={(e) => setName(e.target.value)}
-              placeholder="New collection name"
+              placeholder={t('New collection name')}
               className="flex-1 px-2 py-1 text-sm rounded-sm surface-2 outline-hidden"
               style={{ color: 'var(--color-ink)' }}
             />
@@ -56,14 +65,14 @@ export default function Collections() {
               className="px-3 py-1 text-xs font-mono uppercase tracking-wider rounded-sm disabled:opacity-50"
               style={{ background: 'var(--color-accent)', color: 'var(--color-bg)' }}
             >
-              {busy ? '…' : 'Add'}
+              {busy ? '…' : t('Add')}
             </button>
           </form>
 
           {(collections ?? []).length === 0 && (
             <div className="surface-2 rounded-sm p-3 text-xs"
                  style={{ color: 'var(--color-ink-dim)' }}>
-              No collections yet. Create one to start grouping games.
+              {t('No collections yet. Create one to start grouping games.')}
             </div>
           )}
 
@@ -79,7 +88,7 @@ export default function Collections() {
               <div className="font-display text-sm">{c.name}</div>
               <div className="font-mono text-[10px]"
                    style={{ color: 'var(--color-ink-dim)' }}>
-                {c.game_count} game{c.game_count === 1 ? '' : 's'}
+                {tp(c.game_count, '{n} game', '{n} games')}
               </div>
             </button>
           ))}
@@ -96,7 +105,7 @@ export default function Collections() {
           ) : (
             <div className="surface-2 rounded-sm p-6 text-sm"
                  style={{ color: 'var(--color-ink-dim)' }}>
-              Pick a collection from the list, or create a new one.
+              {t('Pick a collection from the list, or create a new one.')}
             </div>
           )}
         </main>
@@ -106,6 +115,7 @@ export default function Collections() {
 }
 
 function CollectionDetail({ cid, onRename, onDelete, onChange }) {
+  const admin = useIsAdmin();
   const { data: games, refetch } = useFetch(`/api/collections/${cid}/games`);
   const { data: collection } = useFetch(`/api/collections`);
   const meta = (collection ?? []).find((c) => c.id === cid);
@@ -142,33 +152,33 @@ function CollectionDetail({ cid, onRename, onDelete, onChange }) {
             style={{ color: 'var(--color-ink)' }}
           />
         ) : (
-          <h2 onClick={() => { setName(meta?.name ?? ''); setEditing(true); }}
-              className="font-display text-xl cursor-pointer">
+          <h2 onClick={() => { if (!admin) return; setName(meta?.name ?? ''); setEditing(true); }}
+              className={`font-display text-xl${admin ? ' cursor-pointer' : ''}`}>
             {meta?.name ?? '—'}
           </h2>
         )}
         <span className="font-mono text-[10px]"
               style={{ color: 'var(--color-ink-dim)' }}>
-          {(games ?? []).length} games
+          {tp((games ?? []).length, '{n} games', '{n} games')}
         </span>
 
         <div className="ml-auto flex items-center gap-1">
           <button onClick={() => setPickerOpen(true)}
-                  className="px-2 py-1 text-[10px] font-mono uppercase tracking-wider rounded-sm surface-2">
-            Add games
+                  className="admin-only px-2 py-1 text-[10px] font-mono uppercase tracking-wider rounded-sm surface-2">
+            {t('Add games')}
           </button>
           <button onClick={() => bulkMonitor(true)}
-                  className="px-2 py-1 text-[10px] font-mono uppercase tracking-wider rounded-sm surface-2">
-            Monitor all
+                  className="admin-only px-2 py-1 text-[10px] font-mono uppercase tracking-wider rounded-sm surface-2">
+            {t('Monitor all')}
           </button>
           <button onClick={() => bulkMonitor(false)}
-                  className="px-2 py-1 text-[10px] font-mono uppercase tracking-wider rounded-sm surface-2">
-            Unmonitor all
+                  className="admin-only px-2 py-1 text-[10px] font-mono uppercase tracking-wider rounded-sm surface-2">
+            {t('Unmonitor all')}
           </button>
           <button onClick={onDelete}
-                  className="px-2 py-1 text-[10px] font-mono uppercase tracking-wider rounded-sm"
-                  style={{ color: '#ef4444', border: '1px solid var(--color-line)' }}>
-            Delete
+                  className="admin-only px-2 py-1 text-[10px] font-mono uppercase tracking-wider rounded-sm"
+                  style={{ color: 'var(--color-bad)', border: '1px solid var(--color-line)' }}>
+            {t('Delete')}
           </button>
         </div>
       </div>
@@ -176,7 +186,7 @@ function CollectionDetail({ cid, onRename, onDelete, onChange }) {
       {(games ?? []).length === 0 ? (
         <div className="surface-2 rounded-sm p-6 text-sm"
              style={{ color: 'var(--color-ink-dim)' }}>
-          No games in this collection yet. Click <strong>Add games</strong> to populate.
+          {t('No games in this collection yet. Click {add} to populate.', { add: <strong>{t('Add games')}</strong> })}
         </div>
       ) : (
         <div className="surface-2 rounded-sm divide-y divider">
@@ -186,13 +196,13 @@ function CollectionDetail({ cid, onRename, onDelete, onChange }) {
                 <div className="text-sm">{g.title}</div>
                 <div className="font-mono text-[10px]"
                      style={{ color: 'var(--color-ink-dim)' }}>
-                  {g.platform_slug ?? ''}{g.monitored === false ? ' · unmonitored' : ''}
+                  {g.platform_slug ?? ''}{g.monitored === false ? ` · ${t('unmonitored')}` : ''}
                 </div>
               </div>
               <button onClick={() => removeGame(g.id)}
-                      className="text-[10px] font-mono uppercase tracking-wider"
+                      className="admin-only text-[10px] font-mono uppercase tracking-wider"
                       style={{ color: 'var(--color-ink-dim)' }}>
-                Remove
+                {t('Remove')}
               </button>
             </div>
           ))}
@@ -245,12 +255,12 @@ function GamePicker({ cid, existingIds, onClose, onAdded }) {
         style={{ borderLeft: '1px solid var(--color-line)' }}
       >
         <div className="flex items-center justify-between mb-3">
-          <h3 className="font-display text-lg">Add games</h3>
-          <button onClick={onClose} className="text-xl leading-none w-11 h-11 -mr-2 shrink-0 flex items-center justify-center" aria-label="Close">×</button>
+          <h3 className="font-display text-lg">{t('Add games')}</h3>
+          <button onClick={onClose} className="text-xl leading-none w-11 h-11 -mr-2 shrink-0 flex items-center justify-center" aria-label={t('Close')}><X size={20} aria-hidden="true" /></button>
         </div>
         <input
           value={q} onChange={(e) => setQ(e.target.value)}
-          placeholder="Search by title…"
+          placeholder={t('Search by title…')}
           autoFocus
           className="w-full px-3 py-2 mb-3 text-sm rounded-sm surface-2 outline-hidden"
           style={{ color: 'var(--color-ink)' }}
@@ -260,7 +270,7 @@ function GamePicker({ cid, existingIds, onClose, onAdded }) {
           {games.length === 0 && (
             <div className="text-xs p-3 surface-2 rounded-sm"
                  style={{ color: 'var(--color-ink-dim)' }}>
-              No matches.
+              {t('No matches.')}
             </div>
           )}
           {games.map((g) => (
@@ -282,7 +292,7 @@ function GamePicker({ cid, existingIds, onClose, onAdded }) {
 
         <div className="flex items-center justify-between">
           <span className="text-xs" style={{ color: 'var(--color-ink-dim)' }}>
-            {picked.size} selected
+            {tp(picked.size, '{n} selected', '{n} selected')}
           </span>
           <button
             onClick={commit}
@@ -290,7 +300,7 @@ function GamePicker({ cid, existingIds, onClose, onAdded }) {
             className="px-3 py-1.5 text-xs font-mono uppercase tracking-wider rounded-sm disabled:opacity-50"
             style={{ background: 'var(--color-accent)', color: 'var(--color-bg)' }}
           >
-            {busy ? 'Adding…' : `Add ${picked.size}`}
+            {busy ? t('Adding…') : tp(picked.size, 'Add {n}', 'Add {n}')}
           </button>
         </div>
       </aside>

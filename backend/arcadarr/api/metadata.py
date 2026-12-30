@@ -11,9 +11,12 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
 from .. import metadata as md
+from .. import runtime_config
 from ..db import SessionLocal
 from ..services import library_match, online_art
+from ..words import tr
 from .schemas import GameCandidateOut, TestConnectionResult
+from .settings import TestValues, test_overrides
 
 router = APIRouter(prefix="/api/metadata", tags=["metadata"])
 
@@ -46,7 +49,7 @@ def search_providers(
         if p is None:
             raise HTTPException(
                 status_code=400,
-                detail=f"Provider '{provider}' is not configured",
+                detail=tr("Provider '{provider}' is not configured", provider=provider),
             )
         candidates = p.search(q, platform)
     else:
@@ -79,13 +82,17 @@ def lookup(
     re-read a search result by id instead of trusting a browser."""
     p = md.get_provider(provider)
     if p is None:
-        raise HTTPException(status_code=404, detail=f"Provider '{provider}' is not configured")
+        raise HTTPException(
+            status_code=404, detail=tr("Provider '{provider}' is not configured", provider=provider)
+        )
     try:
         c = p.fetch(provider_id)
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"{provider} lookup failed") from exc
+        raise HTTPException(
+            status_code=502, detail=tr("{provider} lookup failed", provider=provider)
+        ) from exc
     if c is None:
-        raise HTTPException(status_code=404, detail="Candidate not found at provider")
+        raise HTTPException(status_code=404, detail=tr("Candidate not found at provider"))
     out = GameCandidateOut(
         provider=c.provider,
         provider_id=c.provider_id,
@@ -104,11 +111,15 @@ def lookup(
 
 
 @router.post("/test/{provider}", response_model=TestConnectionResult)
-def test_connection(provider: str) -> TestConnectionResult:
-    p = md.get_provider(provider)
-    if p is None:
-        return TestConnectionResult(ok=False, message=f"{provider} is not configured.")
-    ok, msg = p.test_connection()
+def test_connection(provider: str, payload: TestValues | None = None) -> TestConnectionResult:
+    """Checks the keys in the body (the form, saved or not)."""
+    with runtime_config.overriding(test_overrides(payload)):
+        p = md.get_provider(provider)
+        if p is None:
+            return TestConnectionResult(
+                ok=False, message=tr("{provider} is not configured.", provider=provider)
+            )
+        ok, msg = p.test_connection()
     return TestConnectionResult(ok=ok, message=msg)
 
 
@@ -146,7 +157,7 @@ def box_art_status() -> BoxArtStatus:
 def box_art_run(payload: BoxArtRun | None = None) -> BoxArtStatus:
     """Start looking up box art on IGDB for games that have none."""
     if not online_art.status()["ready"]:
-        raise HTTPException(status_code=400, detail="Add an IGDB Client ID and Client secret first.")
+        raise HTTPException(status_code=400, detail=tr("Add an IGDB Client ID and Client secret first."))
     if not online_art.start(retry=bool(payload and payload.retry)):
-        raise HTTPException(status_code=409, detail="Box art lookups are already running.")
+        raise HTTPException(status_code=409, detail=tr("Box art lookups are already running."))
     return BoxArtStatus(**online_art.status())

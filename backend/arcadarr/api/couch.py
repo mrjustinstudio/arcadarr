@@ -39,9 +39,9 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, object_session, selectinload
 
-from .. import security
+from .. import security, url_base
 from ..config import settings
 from ..db import SessionLocal
 from ..models import (
@@ -55,7 +55,8 @@ from ..models import (
     _utcnow,
 )
 from ..organize import archives
-from ..services import couch_devices
+from ..services import couch_devices, library_folders
+from ..words import tr
 from . import games as games_api
 
 # Systems the TV app can play, by Arcadarr platform slug, in the order the
@@ -93,7 +94,7 @@ def require_auth(request: Request) -> None:
     ):
         raise HTTPException(
             status_code=401,
-            detail="Authentication required",
+            detail=tr("Authentication required"),
             headers={"WWW-Authenticate": "X-Api-Key"},
         )
 
@@ -154,23 +155,25 @@ def _pick_edition(game: Game, platform: Platform) -> Edition | None:
 
 def _couch_platform(s: Session, slug: str) -> Platform:
     if slug not in COUCH_SYSTEMS:
-        raise HTTPException(status_code=404, detail=f"System {slug!r} is not available on RetroCouch")
+        raise HTTPException(
+            status_code=404, detail=tr("System {slug} is not available on RetroCouch", slug=repr(slug))
+        )
     p = s.scalar(select(Platform).where(Platform.slug == slug))
     if p is None:
-        raise HTTPException(status_code=404, detail=f"System {slug!r} not found")
+        raise HTTPException(status_code=404, detail=tr("System {slug} not found", slug=repr(slug)))
     return p
 
 
 def _couch_game(s: Session, game_id: int) -> tuple[Game, Platform, Edition]:
     g = s.scalar(select(Game).where(Game.id == game_id).options(selectinload(Game.editions)))
     if g is None:
-        raise HTTPException(status_code=404, detail="Game not found")
+        raise HTTPException(status_code=404, detail=tr("Game not found"))
     p = s.get(Platform, g.platform_id)
     if p is None or p.slug not in COUCH_SYSTEMS:
-        raise HTTPException(status_code=404, detail="This game's system is not available on RetroCouch")
+        raise HTTPException(status_code=404, detail=tr("This game's system is not available on RetroCouch"))
     ed = _pick_edition(g, p)
     if ed is None:
-        raise HTTPException(status_code=404, detail="This game has no playable file")
+        raise HTTPException(status_code=404, detail=tr("This game has no playable file"))
     return g, p, ed
 
 
@@ -187,19 +190,38 @@ class RomInfo:
 
 
 def _source_path(edition: Edition) -> Path:
-    """The edition's file, refused unless it resolves inside the library."""
+    """The edition's file, refused unless it sits inside one of the library
+    folders (a file there that is a link to elsewhere counts: people link ROM
+    folders in). The file itself is tried first, so a sleeping drive gets
+    its chance to wake; only when it can't be opened and its folder is
+    offline (or still being checked) is the answer 503, never 404: the game
+    isn't gone, its drive is just off."""
     if settings.library_dir is None:
-        raise HTTPException(status_code=503, detail="No library folder is configured (ARCADARR_LIBRARY_DIR).")
-    root = settings.library_dir.resolve()
+        raise HTTPException(
+            status_code=503, detail=tr("No library folder is configured (ARCADARR_LIBRARY_DIR).")
+        )
+    s = object_session(edition)
+    folders = library_folders.all_folders(s) if s is not None else []
+    roots = [Path(os.path.abspath(r)) for r in (library_folders.path_of(f) for f in folders) if r is not None]
+    if not roots:
+        roots = [Path(os.path.abspath(settings.library_dir))]
     p = Path(edition.file_path)
     if not p.is_absolute():
-        p = root / p
-    resolved = p.resolve()
-    if not resolved.is_relative_to(root):
-        raise HTTPException(status_code=403, detail="This game's file is outside the library folder")
-    if not resolved.is_file():
-        raise HTTPException(status_code=404, detail="This game's file is missing on disk")
-    return resolved
+        p = Path(settings.library_dir) / p
+    p = Path(os.path.abspath(p))  # ".." taken out; links not followed
+    if not any(p.is_relative_to(root) for root in roots):
+        raise HTTPException(status_code=403, detail=tr("This game's file is outside the library folder"))
+    try:
+        if p.is_file():
+            return p
+    except OSError:
+        pass
+    folder = library_folders.folder_of(p, folders)
+    if folder is not None and library_folders.offline_reason(folder, s) is not None:
+        raise HTTPException(
+            status_code=503, detail=tr("This game's library folder can't be reached right now")
+        )
+    raise HTTPException(status_code=404, detail=tr("This game's file is missing on disk"))
 
 
 def _read_archive_rom(path: Path, rom_exts: set[str]) -> tuple[str, bytes]:
@@ -212,25 +234,25 @@ def _read_archive_rom(path: Path, rom_exts: set[str]) -> tuple[str, bytes]:
                     if info.is_dir() or PurePosixPath(info.filename).suffix.lower() not in rom_exts:
                         continue
                     if info.file_size > MAX_ARCHIVE_ROM_BYTES:
-                        raise HTTPException(status_code=413, detail="The ROM in this archive is too big")
+                        raise HTTPException(status_code=413, detail=tr("The ROM in this archive is too big"))
                     return PurePosixPath(info.filename).name, zf.read(info)
         except (zipfile.BadZipFile, zipfile.LargeZipFile, NotImplementedError, OSError) as e:
-            raise HTTPException(status_code=422, detail=f"Can't read this zip: {e}") from e
+            raise HTTPException(status_code=422, detail=tr("Can't read this zip: {e}", e=e)) from e
     elif suffix == ".7z":
         with tempfile.TemporaryDirectory(prefix="couch-7z-") as td:
             res = archives.extract(path, Path(td))
             if not res.ok:
-                raise HTTPException(status_code=422, detail=res.error or "Can't read this 7z")
+                raise HTTPException(status_code=422, detail=res.error or tr("Can't read this 7z"))
             for f in sorted(res.files, key=lambda x: x.relative_to(td).as_posix()):
                 if f.suffix.lower() in rom_exts:
                     if f.stat().st_size > MAX_ARCHIVE_ROM_BYTES:
-                        raise HTTPException(status_code=413, detail="The ROM in this archive is too big")
+                        raise HTTPException(status_code=413, detail=tr("The ROM in this archive is too big"))
                     return f.name, f.read_bytes()
-    raise HTTPException(status_code=422, detail="No ROM for this system inside the archive")
+    raise HTTPException(status_code=422, detail=tr("No ROM for this system inside the archive"))
 
 
 def _hash_file(path: Path) -> str:
-    h = hashlib.sha1()
+    h = hashlib.sha1(usedforsecurity=False)
     with path.open("rb") as fh:
         for chunk in iter(lambda: fh.read(1024 * 1024), b""):
             h.update(chunk)
@@ -274,7 +296,7 @@ def _rom_info(s: Session, edition: Edition, platform: Platform, *, want_bytes: b
         return RomInfo(path, row.member, row.name, row.size, row.sha1), None
     if is_archive:
         name, data = _read_archive_rom(path, _rom_exts(platform))
-        info = RomInfo(path, name, name, len(data), hashlib.sha1(data).hexdigest())
+        info = RomInfo(path, name, name, len(data), hashlib.sha1(data, usedforsecurity=False).hexdigest())
     else:
         data = None
         info = RomInfo(path, None, path.name, st.st_size, _hash_file(path))
@@ -291,7 +313,7 @@ def _year(g: Game) -> int | None:
 
 
 def _cover(g: Game) -> str | None:
-    return f"/api/couch/games/{g.id}/cover" if g.has_cover else None
+    return url_base.prefix(f"/api/couch/games/{g.id}/cover") if g.has_cover else None
 
 
 def _item(s: Session, g: Game, p: Platform) -> dict:
@@ -568,20 +590,20 @@ class ProfileIn(BaseModel):
     def _name(cls, v: str) -> str:
         v = v.strip()
         if not v:
-            raise ValueError("name can't be blank")
+            raise ValueError(tr("name can't be blank"))
         return v
 
     @field_validator("color")
     @classmethod
     def _color(cls, v: str) -> str:
         if not _COLOR.match(v):
-            raise ValueError("color must be a hex colour like #3366ff")
+            raise ValueError(tr("color must be a hex colour like #3366ff"))
         return v.lower()
 
 
 class ProfilePatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=64)
-    color: str | None = None
+    color: str | None = Field(default=None, max_length=16)
     avatar: str | None = Field(default=None, max_length=64)
     pin: str | None = Field(default=None, min_length=1, max_length=64)
 
@@ -614,7 +636,7 @@ def _profile_out(p: CouchProfile) -> dict:
 def _get_profile(s: Session, pid: int) -> CouchProfile:
     p = s.get(CouchProfile, pid)
     if p is None:
-        raise HTTPException(status_code=404, detail="Profile not found")
+        raise HTTPException(status_code=404, detail=tr("Profile not found"))
     return p
 
 
@@ -634,7 +656,7 @@ def list_profiles(s: Session = Depends(_session)) -> list[dict]:
 @router.post("/profiles", status_code=201)
 def create_profile(payload: ProfileIn, s: Session = Depends(_session)) -> dict:
     if _name_taken(s, payload.name):
-        raise HTTPException(status_code=409, detail="A profile with that name already exists")
+        raise HTTPException(status_code=409, detail=tr("A profile with that name already exists"))
     p = CouchProfile(
         name=payload.name,
         name_key=payload.name.lower(),
@@ -647,7 +669,7 @@ def create_profile(payload: ProfileIn, s: Session = Depends(_session)) -> dict:
         s.commit()
     except IntegrityError as e:
         s.rollback()
-        raise HTTPException(status_code=409, detail="A profile with that name already exists") from e
+        raise HTTPException(status_code=409, detail=tr("A profile with that name already exists")) from e
     return _profile_out(p)
 
 
@@ -657,7 +679,7 @@ def patch_profile(pid: int, payload: ProfilePatch, s: Session = Depends(_session
     fields = payload.model_fields_set
     if "name" in fields and payload.name is not None:
         if _name_taken(s, payload.name, exclude_id=p.id):
-            raise HTTPException(status_code=409, detail="A profile with that name already exists")
+            raise HTTPException(status_code=409, detail=tr("A profile with that name already exists"))
         p.name = payload.name
         p.name_key = payload.name.lower()
     if "color" in fields and payload.color is not None:
@@ -670,7 +692,7 @@ def patch_profile(pid: int, payload: ProfilePatch, s: Session = Depends(_session
         s.commit()
     except IntegrityError as e:
         s.rollback()
-        raise HTTPException(status_code=409, detail="A profile with that name already exists") from e
+        raise HTTPException(status_code=409, detail=tr("A profile with that name already exists")) from e
     return _profile_out(p)
 
 
@@ -693,7 +715,7 @@ def unlock_profile(pid: int, payload: UnlockIn = Body(...), s: Session = Depends
     p = _get_profile(s, pid)
     if p.pin_hash is None or security.verify_password(payload.pin, p.pin_hash):
         return {"ok": True}
-    raise HTTPException(status_code=403, detail="Wrong PIN")
+    raise HTTPException(status_code=403, detail=tr("Wrong PIN"))
 
 
 # ---------- saves ----------
@@ -709,11 +731,11 @@ def _save_dir(pid: int, gid: int) -> Path:
 
 def _check_slot(kind: str, slot: int) -> None:
     if kind not in SAVE_KINDS:
-        raise HTTPException(status_code=422, detail="kind must be 'sram' or 'state'")
+        raise HTTPException(status_code=422, detail=tr("kind must be 'sram' or 'state'"))
     if kind == "sram" and slot != 0:
-        raise HTTPException(status_code=422, detail="sram saves always use slot 0")
+        raise HTTPException(status_code=422, detail=tr("sram saves always use slot 0"))
     if kind == "state" and slot not in STATE_SLOTS:
-        raise HTTPException(status_code=422, detail="state slots are 0-3, or 99 for the auto save")
+        raise HTTPException(status_code=422, detail=tr("state slots are 0-3, or 99 for the auto save"))
 
 
 def _save_paths(pid: int, gid: int, kind: str, slot: int) -> tuple[Path, Path]:
@@ -725,7 +747,7 @@ def _save_out(row: CouchSave) -> dict:
     shot = None
     if row.has_screenshot:
         base = f"/api/couch/profiles/{row.profile_id}/games/{row.game_id}/saves"
-        shot = f"{base}/{row.kind}/{row.slot}/screenshot"
+        shot = url_base.prefix(f"{base}/{row.kind}/{row.slot}/screenshot")
     return {
         "profile_id": row.profile_id,
         "game_id": row.game_id,
@@ -756,20 +778,24 @@ def _atomic_write(path: Path, data: bytes) -> None:
 async def _read_body(request: Request, limit: int, what: str) -> bytes:
     declared = request.headers.get("content-length")
     if declared and declared.isdigit() and int(declared) > limit:
-        raise HTTPException(status_code=413, detail=f"{what} is bigger than {limit // 1024} KB")
+        raise HTTPException(
+            status_code=413, detail=tr("{what} is bigger than {value} KB", what=what, value=limit // 1024)
+        )
     buf = bytearray()
     async for chunk in request.stream():
         buf.extend(chunk)
         if len(buf) > limit:
-            raise HTTPException(status_code=413, detail=f"{what} is bigger than {limit // 1024} KB")
+            raise HTTPException(
+                status_code=413, detail=tr("{what} is bigger than {value} KB", what=what, value=limit // 1024)
+            )
     return bytes(buf)
 
 
 def _check_png(data: bytes) -> None:
     if len(data) > MAX_SCREENSHOT_BYTES:
-        raise HTTPException(status_code=413, detail="Screenshot is bigger than 512 KB")
+        raise HTTPException(status_code=413, detail=tr("Screenshot is bigger than 512 KB"))
     if not data.startswith(PNG_MAGIC):
-        raise HTTPException(status_code=400, detail="Screenshot must be a PNG")
+        raise HTTPException(status_code=400, detail=tr("Screenshot must be a PNG"))
 
 
 def _decode_screenshot(header: str | None) -> bytes | None:
@@ -780,11 +806,11 @@ def _decode_screenshot(header: str | None) -> bytes | None:
         raw = raw.split(",", 1)[-1]
     # Base64 of 512 KB is about 683 KB; refuse anything far past that unread.
     if len(raw) > (MAX_SCREENSHOT_BYTES * 4) // 3 + 8:
-        raise HTTPException(status_code=413, detail="Screenshot is bigger than 512 KB")
+        raise HTTPException(status_code=413, detail=tr("Screenshot is bigger than 512 KB"))
     try:
         data = base64.b64decode(raw, validate=True)
     except (binascii.Error, ValueError) as e:
-        raise HTTPException(status_code=400, detail="X-Screenshot must be base64") from e
+        raise HTTPException(status_code=400, detail=tr("X-Screenshot must be base64")) from e
     _check_png(data)
     return data
 
@@ -792,7 +818,7 @@ def _decode_screenshot(header: str | None) -> bytes | None:
 def _check_owner(s: Session, pid: int, gid: int) -> None:
     _get_profile(s, pid)
     if s.get(Game, gid) is None:
-        raise HTTPException(status_code=404, detail="Game not found")
+        raise HTTPException(status_code=404, detail=tr("Game not found"))
 
 
 def _find_save(s: Session, pid: int, gid: int, kind: str, slot: int) -> CouchSave | None:
@@ -820,7 +846,7 @@ def _write_save(pid: int, gid: int, kind: str, slot: int, data: bytes, shot: byt
             row = CouchSave(profile_id=pid, game_id=gid, kind=kind, slot=slot)
             s.add(row)
         row.size = len(data)
-        row.sha1 = hashlib.sha1(data).hexdigest()
+        row.sha1 = hashlib.sha1(data, usedforsecurity=False).hexdigest()
         row.has_screenshot = shot is not None
         row.updated_at = _utcnow()
         try:
@@ -829,7 +855,7 @@ def _write_save(pid: int, gid: int, kind: str, slot: int, data: bytes, shot: byt
             s.rollback()
             row = _find_save(s, pid, gid, kind, slot)
             row.size = len(data)
-            row.sha1 = hashlib.sha1(data).hexdigest()
+            row.sha1 = hashlib.sha1(data, usedforsecurity=False).hexdigest()
             row.has_screenshot = shot is not None
             row.updated_at = _utcnow()
             s.commit()
@@ -847,14 +873,15 @@ def list_saves(pid: int, gid: int, s: Session = Depends(_session)) -> list[dict]
     return [_save_out(r) for r in rows]
 
 
-@router.put("/profiles/{pid}/games/{gid}/saves/{kind}/{slot}")
+# The save's own limit (MAX_SAVE_BYTES) answers first, in its own words.
+@router.put("/profiles/{pid}/games/{gid}/saves/{kind}/{slot}", max_body_size=MAX_SAVE_BYTES + 1024 * 1024)
 async def put_save(pid: int, gid: int, kind: str, slot: int, request: Request) -> dict:
     """Raw body, at most 16 MB. ``X-Screenshot`` may carry a base64 PNG."""
     _check_slot(kind, slot)
     shot = _decode_screenshot(request.headers.get("x-screenshot"))
     data = await _read_body(request, MAX_SAVE_BYTES, "Save")
     if not data:
-        raise HTTPException(status_code=400, detail="Empty save")
+        raise HTTPException(status_code=400, detail=tr("Empty save"))
     return await run_in_threadpool(_write_save, pid, gid, kind, slot, data, shot)
 
 
@@ -865,7 +892,7 @@ def get_save(pid: int, gid: int, kind: str, slot: int, request: Request) -> Resp
         row = _find_save(s, pid, gid, kind, slot)
     save_path, _ = _save_paths(pid, gid, kind, slot)
     if row is None or not save_path.is_file():
-        raise HTTPException(status_code=404, detail="No save in that slot")
+        raise HTTPException(status_code=404, detail=tr("No save in that slot"))
     etag = f'"{row.sha1}"'
     if _etag_matches(request, row.sha1):
         return Response(status_code=304, headers={"ETag": etag})
@@ -879,7 +906,7 @@ def get_save_screenshot(pid: int, gid: int, kind: str, slot: int) -> Response:
     _check_slot(kind, slot)
     _, shot_path = _save_paths(pid, gid, kind, slot)
     if not shot_path.is_file():
-        raise HTTPException(status_code=404, detail="No screenshot for that save")
+        raise HTTPException(status_code=404, detail=tr("No screenshot for that save"))
     return FileResponse(shot_path, media_type="image/png", headers={"Cache-Control": "no-cache"})
 
 
@@ -887,7 +914,7 @@ def _write_screenshot(pid: int, gid: int, kind: str, slot: int, shot: bytes) -> 
     with SessionLocal() as s:
         row = _find_save(s, pid, gid, kind, slot)
         if row is None:
-            raise HTTPException(status_code=404, detail="No save in that slot")
+            raise HTTPException(status_code=404, detail=tr("No save in that slot"))
         _, shot_path = _save_paths(pid, gid, kind, slot)
         _atomic_write(shot_path, shot)
         row.has_screenshot = True
@@ -910,7 +937,7 @@ def delete_save(pid: int, gid: int, kind: str, slot: int, s: Session = Depends(_
     _check_slot(kind, slot)
     row = _find_save(s, pid, gid, kind, slot)
     if row is None:
-        raise HTTPException(status_code=404, detail="No save in that slot")
+        raise HTTPException(status_code=404, detail=tr("No save in that slot"))
     s.delete(row)
     s.commit()
     for path in _save_paths(pid, gid, kind, slot):

@@ -38,6 +38,7 @@ from .. import runtime_config, security
 from ..db import SessionLocal
 from ..models import CouchDevice, CouchLink, CouchProfile, CouchSave, Game, Platform, _utcnow
 from ..services import couch_devices
+from ..words import tr
 from . import couch
 
 # Six characters with nothing that reads two ways (no 0/O, 1/I/L).
@@ -172,7 +173,7 @@ def require_admin(request: Request) -> None:
     api_key = request.headers.get("x-api-key") or request.query_params.get("api_key")
     if security.authenticate_request(cookie=cookie, api_key=api_key) is None:
         raise HTTPException(
-            status_code=401, detail="Authentication required", headers={"WWW-Authenticate": "X-Api-Key"}
+            status_code=401, detail=tr("Authentication required"), headers={"WWW-Authenticate": "X-Api-Key"}
         )
 
 
@@ -203,7 +204,7 @@ class _Name(BaseModel):
     def clean(v: str) -> str:
         v = re.sub(r"[\x00-\x1f\x7f]", "", v).strip()
         if not v:
-            raise ValueError("name can't be blank")
+            raise ValueError(tr("name can't be blank"))
         return v
 
 
@@ -230,12 +231,12 @@ def link_start(payload: StartIn, request: Request, s: Session = Depends(_session
     ip = _client(request)
     wait = _starts.full(ip)
     if wait:
-        raise _too_many(wait, "Too many link codes from this address. Try again later.")
+        raise _too_many(wait, tr("Too many link codes from this address. Try again later."))
     _purge(s)
     now = _utcnow()
     pending = s.scalar(select(func.count()).select_from(CouchLink).where(*_live(now))) or 0
     if pending >= MAX_PENDING:
-        raise _too_many(60, "Too many TVs are waiting to be linked. Try again in a few minutes.")
+        raise _too_many(60, tr("Too many TVs are waiting to be linked. Try again in a few minutes."))
     for _ in range(20):
         code = "".join(secrets.choice(ALPHABET) for _ in range(CODE_LEN))
         taken = s.scalar(
@@ -248,7 +249,7 @@ def link_start(payload: StartIn, request: Request, s: Session = Depends(_session
         if taken is None:
             break
     else:  # pragma: no cover - 887 million codes, at most 50 in use
-        raise HTTPException(status_code=503, detail="Couldn't make a code. Try again.")
+        raise HTTPException(status_code=503, detail=tr("Couldn't make a code. Try again."))
     secret = secrets.token_urlsafe(32)
     link = CouchLink(
         id=secrets.token_urlsafe(16),
@@ -284,16 +285,16 @@ def link_poll(payload: PollIn, request: Request, s: Session = Depends(_session))
     ip = _client(request)
     wait = _bad_polls.full(ip)
     if wait:
-        raise _too_many(wait, "Too many bad polls from this address. Try again later.")
+        raise _too_many(wait, tr("Too many bad polls from this address. Try again later."))
     link = s.get(CouchLink, payload.link_id)
     if link is None or not hmac.compare_digest(link.poll_secret_hash, _sha(payload.poll_secret)):
         _bad_polls.hit(ip)
-        raise HTTPException(status_code=404, detail="Unknown link")
+        raise HTTPException(status_code=404, detail=tr("Unknown link"))
     mono = time.monotonic()
     with _last_poll_lock:
         last = _last_poll.get(link.id)
         if last is not None and mono - last < MIN_POLL_GAP:
-            raise _too_many(int(MIN_POLL_GAP) or 1, "Polling too fast")
+            raise _too_many(int(MIN_POLL_GAP) or 1, tr("Polling too fast"))
         _last_poll[link.id] = mono
         if len(_last_poll) > 1000:
             for k in [k for k, t in _last_poll.items() if mono - t > LINK_TTL]:
@@ -381,7 +382,7 @@ def _pending_link(request: Request, s: Session, raw: str) -> CouchLink:
     ip = _client(request)
     wait = _bad_codes.full(ip)
     if wait:
-        raise _too_many(wait, "Too many wrong codes. Try again in a few minutes.")
+        raise _too_many(wait, tr("Too many wrong codes. Try again in a few minutes."))
     code = normalize_code(raw)
     link = None
     if code is not None:
@@ -392,7 +393,9 @@ def _pending_link(request: Request, s: Session, raw: str) -> CouchLink:
         )
     if link is None:
         _bad_codes.hit(ip)
-        raise HTTPException(status_code=404, detail="That code isn't waiting. Check the TV for a new one.")
+        raise HTTPException(
+            status_code=404, detail=tr("That code isn't waiting. Check the TV for a new one.")
+        )
     return link
 
 
@@ -447,7 +450,7 @@ def list_devices(s: Session = Depends(_session)) -> list[dict]:
 def _get_device(s: Session, device_id: int) -> CouchDevice:
     d = s.get(CouchDevice, device_id)
     if d is None:
-        raise HTTPException(status_code=404, detail="TV not found")
+        raise HTTPException(status_code=404, detail=tr("TV not found"))
     return d
 
 

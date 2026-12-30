@@ -16,6 +16,7 @@ from typing import Any
 import httpx
 
 from .. import runtime_config
+from ..words import tr
 from .base import ImportListError, get_json, normalise_entries
 
 URL_KEY = "import_lists.arcadarr.url"
@@ -68,13 +69,13 @@ class ArcadarrList:
 
     def fetch(self) -> list[dict[str, Any]]:
         if not self.url.lower().startswith(("http://", "https://")):
-            raise ImportListError("The Arcadarr URL must start with http:// or https://")
+            raise ImportListError(tr("The Arcadarr URL must start with http:// or https://"))
         params = {"fmt": "json", "monitored_only": "true" if self.monitored_only else "false"}
         headers = {"X-Api-Key": self.api_key, "Accept": "application/json"}
         with httpx.Client(timeout=self.timeout) as h:
             data = get_json(h, f"{self.url}/api/lists/export", params=params, headers=headers)
         if not isinstance(data, dict) or "games" not in data:
-            raise ImportListError("That URL didn't answer like Arcadarr (no games list)")
+            raise ImportListError(tr("That URL didn't answer like Arcadarr (no games list)"))
         entries = normalise_entries(data)
         if self.platforms:
             entries = [e for e in entries if e["platform_slug"] in self.platforms]

@@ -16,6 +16,7 @@ from typing import Any
 import httpx
 
 from .. import runtime_config
+from ..words import tr
 from .base import DownloadJob
 
 URL_KEY = "download_clients.nzbget.url"
@@ -63,15 +64,15 @@ class NZBGetClient:
 
     def test_connection(self) -> tuple[bool, str]:
         try:
-            return True, f"Connected to NZBGet {self._call('version')}."
+            return True, tr("Connected to NZBGet {value}.", value=self._call("version"))
         except httpx.HTTPStatusError as e:
             if e.response.status_code == 401:
-                return False, "NZBGet refused the user name or password."
-            return False, f"HTTP {e.response.status_code} from NZBGet."
+                return False, tr("NZBGet refused the user name or password.")
+            return False, tr("HTTP {status_code} from NZBGet.", status_code=e.response.status_code)
         except httpx.HTTPError as e:
-            return False, f"Network error: {e!s}"
+            return False, tr("Network error: {e}", e=e)
         except Exception as e:  # pragma: no cover
-            return False, f"Unexpected error: {e!s}"
+            return False, tr("Unexpected error: {e}", e=e)
 
     def add(self, magnet_or_url: str, *, category: str = "arcadarr") -> str | None:
         # append(NZBFilename, Content, Category, Priority, AddToTop, AddPaused,

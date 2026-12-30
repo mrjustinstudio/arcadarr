@@ -18,7 +18,8 @@ from .. import runtime_config
 from ..config import settings
 from ..db import SessionLocal
 from ..models import Platform
-from ..services import import_pipeline, library_scan
+from ..services import import_pipeline, library_folders, library_scan
+from ..words import tr
 from .schemas import ImportCandidate, ImportRunRequest
 
 router = APIRouter(prefix="/api/import", tags=["import"])
@@ -35,8 +36,8 @@ def _safe_resolve(raw: str) -> Path:
     """Refuse paths outside the configured library / data dir."""
     candidate = Path(raw).expanduser().resolve()
     allowed_roots = [settings.data_dir.resolve()]
-    if settings.library_dir is not None:
-        allowed_roots.append(settings.library_dir.resolve())
+    with SessionLocal() as s:
+        allowed_roots += [r.resolve() for r in library_folders.roots(s)]
     for root in allowed_roots:
         try:
             candidate.relative_to(root)
@@ -45,7 +46,7 @@ def _safe_resolve(raw: str) -> Path:
             continue
     raise HTTPException(
         status_code=400,
-        detail=f"Path '{raw}' is outside the configured library / data dirs.",
+        detail=tr("Path '{raw}' is outside the configured library / data dirs.", raw=raw),
     )
 
 
@@ -56,9 +57,9 @@ def scan(
 ) -> list[ImportCandidate]:
     root = _safe_resolve(path)
     if not root.exists():
-        raise HTTPException(status_code=404, detail=f"Path does not exist: {root}")
+        raise HTTPException(status_code=404, detail=tr("Path does not exist: {root}", root=root))
     if not root.is_dir():
-        raise HTTPException(status_code=400, detail=f"Not a directory: {root}")
+        raise HTTPException(status_code=400, detail=tr("Not a directory: {root}", root=root))
 
     ext_map = import_pipeline.platform_extension_map(s)
     candidates: list[ImportCandidate] = []
@@ -95,7 +96,8 @@ def scan(
     return candidates
 
 
-@router.post("/run")
+# Up to SCAN_MAX_FILES candidates, each with its path.
+@router.post("/run", max_body_size=8 * 1024 * 1024)
 def run(
     payload: ImportRunRequest = Body(...),
     s: Session = Depends(_session),
@@ -115,7 +117,11 @@ def run(
             skipped.append(raw)
             continue
 
-        edition = import_pipeline.import_path(s, fp)
+        try:
+            edition = import_pipeline.import_path(s, fp)
+        except library_folders.OfflineFolder as e:
+            s.rollback()
+            raise HTTPException(status_code=409, detail=str(e)) from e
         if edition is None:
             skipped.append(raw)
             continue
@@ -139,7 +145,9 @@ def _scan_root() -> Path:
     """The library folder the wizard recorded (``library.root``) when it is
     inside the mounted library, otherwise the library itself."""
     if settings.library_dir is None:
-        raise HTTPException(status_code=400, detail="No library folder is configured (ARCADARR_LIBRARY_DIR).")
+        raise HTTPException(
+            status_code=400, detail=tr("No library folder is configured (ARCADARR_LIBRARY_DIR).")
+        )
     lib = settings.library_dir.resolve()
     raw = runtime_config.get_with_fallback("library.root", None)
     if raw:
@@ -161,8 +169,10 @@ def library_scan_state() -> dict:
     try:
         root = _scan_root()
         with SessionLocal() as s:
-            slugs = set(s.scalars(select(Platform.slug)).all())
-        pairs, skipped = library_scan.plan(root, slugs)
+            rows = s.scalars(select(Platform)).all()
+            slugs = {p.slug for p in rows}
+            own = library_scan.own_folder_names(rows)
+        pairs, skipped = library_scan.plan(root, slugs, own)
         out["available"] = [{"folder": f, "platform": slug} for f, slug in pairs]
         out["unrecognised"] = skipped
         out["scan_root"] = str(root)

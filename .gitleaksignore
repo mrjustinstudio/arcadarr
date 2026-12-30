@@ -1,0 +1,9 @@
+# gitleaks findings that were checked by hand (2026-12-30, gitleaks 8.30.1 on
+# the public history). Both are made-up values in the log-masking tests
+# ("0123456789abcdef" and "abcdef123456"), which only show that a key or token
+# in a log line is hidden. They are in the public history, so each is listed by
+# its exact fingerprint (commit:file:rule:line). The test folders are not left
+# out: anything new there is still checked. Since then those tests use values
+# that read as made up (madeupkeyforthetest, madeuptoken).
+18f786a2cd32f8c2b15d5db235c2d60a9c43ff15:backend/tests/test_logs.py:generic-api-key:19
+18f786a2cd32f8c2b15d5db235c2d60a9c43ff15:backend/tests/test_logs.py:generic-api-key:83

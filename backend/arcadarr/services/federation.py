@@ -41,6 +41,7 @@ import httpx
 
 from .. import runtime_config
 from ..config import settings
+from ..words import tr
 
 REGISTRY_URL_KEY = "federation.registry_url"
 # No registry by default. ARCADARR_FEDERATION_REGISTRY_URL (config.py) sets
@@ -105,16 +106,16 @@ def _http_get(url: str, *, timeout: float = 10.0) -> bytes:
             res.raise_for_status()
             return res.content
     except httpx.HTTPError as e:
-        raise FederationError(f"Could not reach {url}: {e}") from e
+        raise FederationError(tr("Could not reach {url}: {e}", url=url, e=e)) from e
 
 
 def _parse_entries(blob: bytes) -> list[RegistryEntry]:
     try:
         data = json.loads(blob.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as e:
-        raise FederationError(f"Registry is not valid JSON: {e}") from e
+        raise FederationError(tr("Registry is not valid JSON: {e}", e=e)) from e
     if not isinstance(data, dict) or "indexers" not in data:
-        raise FederationError("Registry is missing top-level 'indexers' array.")
+        raise FederationError(tr("Registry is missing top-level 'indexers' array."))
 
     entries: list[RegistryEntry] = []
     for raw in data.get("indexers", []):
@@ -146,7 +147,7 @@ def fetch_registry(*, refresh: bool = False) -> list[RegistryEntry]:
     indexers dir for a file named ``<id>.yml``."""
     url = get_registry_url().strip()
     if not url:
-        raise FederationError("No registry address set. Enter one in Settings > Indexers.")
+        raise FederationError(tr("No registry address set. Enter one in Settings > Indexers."))
     blob = _http_get(url)
     runtime_config.set_value(LAST_FETCH_KEY, int(time.time()))
     entries = _parse_entries(blob)
@@ -170,7 +171,7 @@ _SAFE_ID = re.compile(r"^[a-z0-9][a-z0-9_\-.]{0,63}$", re.IGNORECASE)
 def _safe_id(entry_id: str) -> str:
     if not _SAFE_ID.match(entry_id):
         raise FederationError(
-            f"Indexer id {entry_id!r} contains unsafe characters.",
+            tr("Indexer id {entry_id} contains unsafe characters.", entry_id=repr(entry_id)),
         )
     return entry_id
 
@@ -182,14 +183,18 @@ def install(entry_id: str) -> dict:
     entries = {e.id: e for e in fetch_registry()}
     entry = entries.get(entry_id)
     if entry is None:
-        raise FederationError(f"Unknown indexer id {entry_id!r}.")
+        raise FederationError(tr("Unknown indexer id {entry_id}.", entry_id=repr(entry_id)))
 
     yaml_blob = _http_get(entry.yaml_url)
     if entry.checksum_sha256:
         digest = hashlib.sha256(yaml_blob).hexdigest()
         if digest.lower() != entry.checksum_sha256.lower():
             raise FederationError(
-                f"Indexer YAML checksum does not match registry ({digest} vs {entry.checksum_sha256}).",
+                tr(
+                    "Indexer YAML checksum does not match registry ({digest} vs {checksum_sha256}).",
+                    digest=digest,
+                    checksum_sha256=entry.checksum_sha256,
+                ),
             )
 
     indexers_dir = settings.indexers_dir

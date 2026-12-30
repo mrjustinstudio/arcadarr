@@ -1,12 +1,15 @@
+import { RefreshCw } from 'lucide-react';
+import PageToolbar, { ToolbarButton } from '../components/PageToolbar.jsx';
 import { useFetch } from '../useFetch.js';
-import EmptyState, { ErrorState, LoadingShimmer } from '../components/EmptyState.jsx';
+import EmptyState, { ErrorState, InlinePlaceholder, LoadingShimmer } from '../components/EmptyState.jsx';
+import { N, t, tp } from '../i18n.js';
 
 const STATUS_TONE = {
-  imported:    { color: '#22c55e', label: 'imported' },
-  grabbed:     { color: 'var(--color-accent)', label: 'grabbed' },
-  downloading: { color: '#3b82f6', label: 'downloading' },
-  importing:   { color: '#a855f7', label: 'importing' },
-  failed:      { color: '#ef4444', label: 'failed' },
+  imported:    { color: 'var(--color-ok)', label: N('imported') },
+  grabbed:     { color: 'var(--color-accent)', label: N('grabbed') },
+  downloading: { color: 'var(--color-info)', label: N('downloading') },
+  importing:   { color: 'var(--color-busy)', label: N('importing') },
+  failed:      { color: 'var(--color-bad)', label: N('failed') },
 };
 
 function formatBytes(n) {
@@ -25,25 +28,20 @@ export default function History() {
     <div>
       <div className="flex items-end justify-between mb-4">
         <div>
-          <h1 className="font-display text-2xl tracking-wider">History</h1>
+          <h1 className="font-display text-2xl tracking-wider">{t('History')}</h1>
           <p className="font-mono text-xs mt-1" style={{ color: 'var(--color-ink-dim)' }}>
-            {loading ? 'Loading…' : `${list.length} events`}
+            {loading ? <InlinePlaceholder /> : tp(list.length, '{n} event', '{n} events')}
           </p>
         </div>
-        <button
-          onClick={refetch}
-          className="px-3 py-1.5 rounded-sm text-xs font-mono uppercase tracking-wider surface-2"
-        >
-          Refresh
-        </button>
       </div>
+      <PageToolbar label={t('History')} actions={<ToolbarButton icon={RefreshCw} label={t('Refresh')} onClick={refetch} />} />
 
       {error && <ErrorState error={error} onRetry={refetch} />}
       {!error && loading && !data && <LoadingShimmer />}
       {!error && !loading && list.length === 0 && (
         <EmptyState
-          title="Nothing yet"
-          hint="Grab events from auto-grab and manual imports show up here. Once a download client is configured and games are monitored, the queue watcher will start filling this in."
+          title={t('Nothing yet')}
+          hint={t('Grab events from auto-grab and manual imports show up here. Once a download client is configured and games are monitored, the queue watcher will start filling this in.')}
         />
       )}
 
@@ -52,12 +50,12 @@ export default function History() {
           <table className="w-full text-sm">
             <thead style={{ background: 'var(--color-surface-2)' }}>
               <tr className="font-mono text-[10px] uppercase tracking-wider text-left">
-                <th className="px-3 py-2">Time</th>
-                <th className="px-3 py-2">Game</th>
-                <th className="px-3 py-2">Status</th>
-                <th className="px-3 py-2">Indexer</th>
-                <th className="px-3 py-2">Detail</th>
-                <th className="px-3 py-2 text-right">Size</th>
+                <th className="px-3 py-2">{t('Time')}</th>
+                <th className="px-3 py-2">{t('Game')}</th>
+                <th className="px-3 py-2">{t('Status')}</th>
+                <th className="px-3 py-2">{t('Indexer')}</th>
+                <th className="px-3 py-2">{t('Detail')}</th>
+                <th className="px-3 py-2 text-right">{t('Size')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divider">
@@ -72,7 +70,7 @@ export default function History() {
                     <td className="px-3 py-2 truncate max-w-xs">{h.game_title ?? `#${h.game_id}`}</td>
                     <td className="px-3 py-2 font-mono text-[10px] uppercase tracking-wider"
                         style={{ color: tone.color }}>
-                      {tone.label}
+                      {STATUS_TONE[h.status] ? t(tone.label) : tone.label}
                     </td>
                     <td className="px-3 py-2 font-mono text-[10px]"
                         style={{ color: 'var(--color-ink-dim)' }}>

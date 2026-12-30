@@ -25,6 +25,8 @@ from typing import Any, Protocol
 
 import httpx
 
+from ..words import tr
+
 # Guard rails for what one list may hand us.
 MAX_BYTES = 10 * 1024 * 1024
 MAX_ENTRIES = 10_000
@@ -61,25 +63,30 @@ def get_json(client: httpx.Client, url: str, **kwargs) -> Any:
         with client.stream("GET", url, **kwargs) as r:
             if r.status_code in (401, 403):
                 raise ImportListError(
-                    f"HTTP {r.status_code}: the list refused the request (check the API key)"
+                    tr(
+                        "HTTP {status_code}: the list refused the request (check the API key)",
+                        status_code=r.status_code,
+                    )
                 )
             if r.status_code >= 400:
-                raise ImportListError(f"HTTP {r.status_code} from {url}")
+                raise ImportListError(tr("HTTP {status_code} from {url}", status_code=r.status_code, url=url))
             chunks: list[bytes] = []
             size = 0
             for chunk in r.iter_bytes():
                 size += len(chunk)
                 if size > MAX_BYTES:
-                    raise ImportListError(f"The list is larger than {MAX_BYTES // (1024 * 1024)} MB")
+                    raise ImportListError(
+                        tr("The list is larger than {value} MB", value=MAX_BYTES // (1024 * 1024))
+                    )
                 chunks.append(chunk)
     except httpx.HTTPError as e:
-        raise ImportListError(f"Could not reach {url}: {e}") from e
+        raise ImportListError(tr("Could not reach {url}: {e}", url=url, e=e)) from e
     try:
         import json
 
         return json.loads(b"".join(chunks))
     except ValueError as e:
-        raise ImportListError("The list isn't valid JSON") from e
+        raise ImportListError(tr("The list isn't valid JSON")) from e
 
 
 def normalise_entries(data: Any) -> list[dict[str, Any]]:
@@ -91,7 +98,7 @@ def normalise_entries(data: Any) -> list[dict[str, Any]]:
     if isinstance(data, dict):
         data = data.get("games")
     if not isinstance(data, list):
-        raise ImportListError('Expected a JSON array of games, or an object with a "games" array')
+        raise ImportListError(tr('Expected a JSON array of games, or an object with a "games" array'))
     out: list[dict[str, Any]] = []
     for item in data[:MAX_ENTRIES]:
         if not isinstance(item, dict):

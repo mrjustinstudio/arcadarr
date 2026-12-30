@@ -10,15 +10,18 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Query
 
+from .. import runtime_config
 from ..indexers import categories_for
 from ..indexers.prowlarr import ProwlarrIndexer
 from ..services import indexer_registry
+from ..words import tr
 from .schemas import (
     CardigannLoadError,
     IndexerStatusOut,
     ReleaseOut,
     TestConnectionResult,
 )
+from .settings import TestValues, test_overrides
 
 router = APIRouter(prefix="/api/indexers", tags=["indexers"])
 
@@ -49,11 +52,13 @@ def refresh_cardigann() -> list[IndexerStatusOut]:
 
 
 @router.post("/test/prowlarr", response_model=TestConnectionResult)
-def test_prowlarr() -> TestConnectionResult:
-    pw = ProwlarrIndexer.from_config()
-    if pw is None:
-        return TestConnectionResult(ok=False, message="Prowlarr URL + API key not configured.")
-    ok, msg = pw.test_connection()
+def test_prowlarr(payload: TestValues | None = None) -> TestConnectionResult:
+    """Checks the URL and key in the body (the form, saved or not)."""
+    with runtime_config.overriding(test_overrides(payload)):
+        pw = ProwlarrIndexer.from_config()
+        if pw is None:
+            return TestConnectionResult(ok=False, message=tr("Prowlarr URL + API key not configured."))
+        ok, msg = pw.test_connection()
     return TestConnectionResult(ok=ok, message=msg)
 
 
@@ -68,8 +73,10 @@ def search_indexers(
         raise HTTPException(
             status_code=400,
             detail=(
-                "No indexer configured. Set Prowlarr URL+key in Settings → Indexers, "
-                "or drop a Cardigann YAML in the indexers folder."
+                tr(
+                    "No indexer configured. Set Prowlarr URL+key in Settings → Indexers, "
+                    "or drop a Cardigann YAML in the indexers folder."
+                )
             ),
         )
 

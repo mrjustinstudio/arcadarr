@@ -40,8 +40,14 @@ COPY --from=frontend /build/frontend-dist /app/backend/arcadarr/static
 # the image.
 COPY LICENSE THIRD_PARTY.md /app/
 
-RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir -e /app/backend
+# pip is only needed to install Arcadarr. It carries an old copy of part of
+# setuptools (CVE-2025-47273), so it leaves the image afterwards, with the copy
+# of pip Python keeps for ensurepip; nothing at run time uses either. The
+# editable install keeps working without it (a .pth file points at the code).
+RUN pip install --no-cache-dir -e /app/backend && \
+    python -m pip uninstall --yes pip && \
+    rm -rf /usr/local/lib/python3*/ensurepip/_bundled && \
+    ! python -c "import pip" 2>/dev/null
 
 # Runs as root only long enough to hand /data to PUID:PGID, then drops to
 # that user with setpriv (part of Debian's util-linux).
@@ -54,5 +60,17 @@ RUN sed -i 's/\r$//' /usr/local/bin/arcadarr-entrypoint && \
 VOLUME ["/data"]
 EXPOSE 6502
 
+# Fails only when Arcadarr stops answering or its own database fails
+# ("database" in the health answer), never for an offline library folder or
+# another app. The bare path works whatever the URL base: Arcadarr serves it
+# with and without the base.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD ["python", "-c", "import json,os,sys,urllib.request as u; r=u.urlopen('http://127.0.0.1:%s/api/system/health' % os.environ.get('ARCADARR_PORT', '6502'), timeout=4); sys.exit(0 if r.status == 200 and json.load(r).get('database') == 'ok' else 1)"]
+
+# Reviewed: the image starts as root only to hand /data to PUID:PGID, then
+# drops to them before Arcadarr or any command runs (docker/entrypoint.sh), the
+# way the *arr images do. It stays root only if someone sets PUID=0 themselves.
+# nosemgrep: dockerfile.security.missing-user-entrypoint.missing-user-entrypoint
 ENTRYPOINT ["tini", "--", "arcadarr-entrypoint"]
+# nosemgrep: dockerfile.security.missing-user.missing-user
 CMD ["arcadarr"]

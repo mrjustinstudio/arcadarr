@@ -13,6 +13,7 @@ from typing import Any
 import httpx
 
 from .. import runtime_config
+from ..words import tr
 from .base import DownloadJob
 
 URL_KEY = "download_clients.sabnzbd.url"
@@ -51,13 +52,13 @@ class SABnzbdClient:
         try:
             data = self._request({"mode": "version"})
             version = data.get("version", "?") if isinstance(data, dict) else "?"
-            return True, f"Connected to SABnzbd {version}."
+            return True, tr("Connected to SABnzbd {version}.", version=version)
         except httpx.HTTPStatusError as e:
-            return False, f"HTTP {e.response.status_code} from SABnzbd."
+            return False, tr("HTTP {status_code} from SABnzbd.", status_code=e.response.status_code)
         except httpx.HTTPError as e:
-            return False, f"Network error: {e!s}"
+            return False, tr("Network error: {e}", e=e)
         except Exception as e:  # pragma: no cover
-            return False, f"Unexpected error: {e!s}"
+            return False, tr("Unexpected error: {e}", e=e)
 
     def add(self, magnet_or_url: str, *, category: str = "arcadarr") -> str | None:
         data = self._request({"mode": "addurl", "name": magnet_or_url, "cat": category})

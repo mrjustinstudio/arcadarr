@@ -30,6 +30,7 @@ import httpx
 
 from .. import runtime_config
 from ..config import settings
+from ..words import tr
 from .base import DownloadJob
 from .qbittorrent import DownloadRefused, _info_hash_from_magnet, fetch_torrent
 from .torrentfile import torrent_info_hash, torrent_name
@@ -97,27 +98,38 @@ class _Blackhole:
         tmp.replace(target)  # appear whole, so the program never reads half a file
         return target
 
+    def _finished(self, name: str) -> Path | None:
+        """Where the program puts ``name`` when it's done: strictly inside
+        the completed folder, or None. A release named ".." or with a path
+        in it must not point anywhere else."""
+        root = self.completed.resolve()
+        try:
+            path = (self.completed / name).resolve()
+        except (OSError, ValueError):
+            return None
+        return path if path != root and root in path.parents else None
+
     # ---- client surface ----
 
     def test_connection(self) -> tuple[bool, str]:
         for label, folder in (("Watch", self.watch), ("Completed", self.completed)):
             if not folder.is_dir():
-                return False, f"{label} folder not found: {folder}"
+                return False, tr("{label} folder not found: {folder}", label=label, folder=folder)
         probe = self.watch / ".arcadarr-write-test"
         try:
             probe.write_text("ok")
             probe.unlink()
         except OSError as e:
-            return False, f"Can't write to the watch folder: {e}"
-        return True, "Both folders are there and the watch folder is writable."
+            return False, tr("Can't write to the watch folder: {e}", e=e)
+        return True, tr("Both folders are there and the watch folder is writable.")
 
     def list(self) -> list[DownloadJob]:
         now = time.time()
         out: list[DownloadJob] = []
         for job_id, e in self._load().items():
-            path = self.completed / e["name"]
+            path = self._finished(e["name"])
             state, progress, size = "queued", 0.0, None
-            if path.exists():
+            if path is not None and path.exists():
                 newest, size = _newest_and_size(path)
                 if now - newest >= SETTLE_SECONDS:
                     state, progress = "completed", 1.0
@@ -130,7 +142,7 @@ class _Blackhole:
                     progress=progress,
                     state=state,
                     save_path=str(self.completed),
-                    content_path=str(path) if path.exists() else None,
+                    content_path=str(path) if path is not None and path.exists() else None,
                     size_bytes=size,
                 )
             )
@@ -147,10 +159,11 @@ class _Blackhole:
         except (OSError, ValueError):
             pass
         if delete_files:
-            target = (self.completed / e["name"]).resolve()
-            root = self.completed.resolve()
-            if target != root and root in target.parents:
-                if target.is_dir():
+            from ..services import library_folders
+
+            target = self._finished(e["name"])
+            if target is not None and not library_folders.holds_a_library_folder(target):
+                if target.is_dir() and not target.is_symlink():
                     shutil.rmtree(target, ignore_errors=True)
                 elif target.exists():
                     target.unlink()
@@ -237,7 +250,7 @@ class UsenetBlackholeClient(_Blackhole):
         if len(body) > MAX_NZB_BYTES or b"<nzb" not in body[:4096].lower():
             raise DownloadRefused("Download was not an .nzb file")
         name = _nzb_name(magnet_or_url, r.headers.get("content-disposition", ""))
-        job_id = "nzb-" + hashlib.sha1(magnet_or_url.encode("utf-8")).hexdigest()[:16]
+        job_id = "nzb-" + hashlib.sha1(magnet_or_url.encode("utf-8"), usedforsecurity=False).hexdigest()[:16]
         f = self._write(f"{name}.nzb", body)
         # Usenet programs name the finished folder after the .nzb file.
         self._remember(job_id, name, f)
@@ -252,4 +265,4 @@ def _nzb_name(url: str, disposition: str) -> str:
         q = parse_qs(urlparse(url).query)
         name = (q.get("file") or q.get("title") or [""])[0] or Path(urlparse(url).path).name
     name = re.sub(r"\.nzb$", "", name.strip(), flags=re.I)
-    return _safe(name or hashlib.sha1(url.encode("utf-8")).hexdigest()[:16])
+    return _safe(name or hashlib.sha1(url.encode("utf-8"), usedforsecurity=False).hexdigest()[:16])

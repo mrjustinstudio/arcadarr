@@ -4,7 +4,9 @@
 
 | Version | Supported          |
 |---------|--------------------|
-| 0.11.x  | ✅ |
+| 0.12.0 pre-releases (beta, rc) | For testing only; fixes go in the next pre-release |
+| 0.11.1 and later 0.11.x | ✅ |
+| 0.11.0 | ❌ Upgrade to 0.11.1 (see the notices below) |
 | < 0.11  | ❌ Please upgrade   |
 
 Security fixes land on `main` first and ship as a patch release of the
@@ -14,12 +16,14 @@ current minor (e.g. v0.11.x). Operators should track the latest minor.
 
 **Please do not open a public GitHub issue for security reports.**
 
-Use GitHub's private vulnerability reporting:
+Report it privately, in either of two ways:
 
-> https://github.com/mrjustinstudio/arcadarr/security/advisories/new
+1. On GitHub: the repository's **Security** tab > **Report a vulnerability**
+   (https://github.com/mrjustinstudio/arcadarr/security/advisories/new).
+   Only the maintainers see it.
+2. By email to **hello@mrjustin.studio**.
 
-Or, if you can't use GitHub's flow, email
-**hello@mrjustin.studio** with:
+Either way, please include:
 
 - A description of the issue
 - Reproduction steps (or a proof-of-concept)
@@ -62,14 +66,40 @@ will be taken seriously:
   it shouldn't)
 - Path traversal in the importer, archive extractor, federation
   installer, or companion-file storage
-- SSRF via metadata-provider URLs, federation registry URLs, or webhook
-  URLs
+- SSRF via metadata-provider URLs, federation registry URLs, webhook
+  URLs, or the cover proxy (`GET /api/covers`, which fetches only from
+  public addresses, checks every redirect and returns only real pictures)
+- A saved key or password sent to an address it wasn't saved for (a changed
+  address needs its key typed again)
 - Secret exposure in error messages, logs, or HTTP responses (especially
   `/api/settings` masking)
 - Pre-auth XSS or open redirects in the SPA shell
 - Injection in dat-file parsing (XXE in particular — we reject DTDs)
 - Stored credential weakness (PBKDF2 iteration count, AES-GCM nonce
   reuse, session-cookie HMAC)
+
+## How we check
+
+- Every change: the test suite, lint, and the API description kept in step.
+- In the public repository (`.github/workflows/quality.yml`): a secret scan
+  of the whole history, Semgrep, an image scan with Trivy, every route
+  signed out and as a User, an API fuzzer (Schemathesis), ZAP, browser
+  journeys with axe, and Lighthouse, against a throwaway copy with made-up
+  data that can't reach the internet.
+- Weekly (`.github/workflows/security.yml`): CodeQL for Python and
+  JavaScript, npm audit and pip-audit.
+- The pages allow no inline scripts or styles and load pictures only from
+  Arcadarr itself.
+
+## Published notices
+
+| Notice | What | Fixed in |
+|---|---|---|
+| [GHSA-xrcw-mjgf-h298](https://github.com/mrjustinstudio/arcadarr/security/advisories/GHSA-xrcw-mjgf-h298) | Sign-in could turn itself off at a restart | 0.11.1 |
+| [GHSA-rc8c-jh92-3r9q](https://github.com/mrjustinstudio/arcadarr/security/advisories/GHSA-rc8c-jh92-3r9q) | Requests of any size were read, even before sign-in | 0.11.1 |
+| [GHSA-gp5x-xxgx-ppg4](https://github.com/mrjustinstudio/arcadarr/security/advisories/GHSA-gp5x-xxgx-ppg4) | Files could end up outside the folders they belong in | 0.11.1 |
+
+All notices: https://github.com/mrjustinstudio/arcadarr/security/advisories
 
 ## Disclosure
 

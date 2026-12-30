@@ -28,6 +28,7 @@ from ..models import Grab, GrabStatus
 from . import download_care, remote_paths
 from . import events as events_bus
 from .import_pipeline import import_grab
+from .library_folders import OfflineFolder
 
 log = logging.getLogger(__name__)
 
@@ -177,7 +178,15 @@ def run_queue_watcher() -> dict:
                 pass
 
             grab.status = GrabStatus.IMPORTING
-            edition = import_grab(s, grab, content)
+            try:
+                edition = import_grab(s, grab, content)
+            except OfflineFolder as e:
+                # Tried again on the next check; never written elsewhere.
+                grab.status = GrabStatus.DOWNLOADING
+                if grab.id not in _waiting_logged:
+                    _waiting_logged.add(grab.id)
+                    log.warning("%s", e)
+                continue
             if edition is None:
                 summary["failed"] += 1
             else:

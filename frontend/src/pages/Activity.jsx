@@ -1,7 +1,10 @@
+import { ArrowDownToLine, RefreshCw } from 'lucide-react';
+import PageToolbar, { ToolbarButton } from '../components/PageToolbar.jsx';
 import { useState } from 'react';
 import { useFetch } from '../useFetch.js';
-import EmptyState, { ErrorState, LoadingShimmer } from '../components/EmptyState.jsx';
+import EmptyState, { ErrorState, InlinePlaceholder, LoadingShimmer } from '../components/EmptyState.jsx';
 import { del } from '../api.js';
+import { N, labels, t, tp } from '../i18n.js';
 
 function formatBytes(n) {
   if (!n) return '—';
@@ -13,25 +16,25 @@ function formatBytes(n) {
 
 // Plain names for the states download clients report (lower-cased by the
 // backend). Anything not listed is shown as the client reported it.
-const STATE_LABELS = {
-  downloading: 'Downloading',
-  forceddl: 'Downloading (forced)',
-  metadl: 'Getting metadata',
-  stalleddl: 'Stalled',
-  queueddl: 'Queued',
-  checkingdl: 'Checking',
-  pauseddl: 'Paused',
-  stoppeddl: 'Stopped',
-  uploading: 'Complete (seeding)',
-  stalledup: 'Complete (seeding)',
-  queuedup: 'Complete (queued)',
-  forcedup: 'Complete (seeding)',
-  checkingup: 'Complete (checking)',
-  pausedup: 'Complete (paused)',
-  stoppedup: 'Complete (stopped)',
-  missingfiles: 'Files missing',
-  error: 'Error',
-};
+const STATE_LABELS = labels({
+  downloading: N('Downloading'),
+  forceddl: N('Downloading (forced)'),
+  metadl: N('Getting metadata'),
+  stalleddl: N('Stalled'),
+  queueddl: N('Queued'),
+  checkingdl: N('Checking'),
+  pauseddl: N('Paused'),
+  stoppeddl: N('Stopped'),
+  uploading: N('Complete (seeding)'),
+  stalledup: N('Complete (seeding)'),
+  queuedup: N('Complete (queued)'),
+  forcedup: N('Complete (seeding)'),
+  checkingup: N('Complete (checking)'),
+  pausedup: N('Complete (paused)'),
+  stoppedup: N('Complete (stopped)'),
+  missingfiles: N('Files missing'),
+  error: N('Error'),
+});
 
 function stateLabel(state) {
   return STATE_LABELS[String(state ?? '').toLowerCase()] ?? state;
@@ -39,7 +42,7 @@ function stateLabel(state) {
 
 function formatEta(seconds) {
   if (seconds == null || seconds < 0) return '—';
-  if (seconds === 0) return 'done';
+  if (seconds === 0) return t('done');
   if (seconds < 60) return `${seconds}s`;
   if (seconds < 3600) return `${Math.round(seconds / 60)}m`;
   return `${Math.round(seconds / 3600)}h`;
@@ -67,39 +70,34 @@ export default function Activity() {
     <div>
       <div className="flex items-end justify-between mb-4">
         <div>
-          <h1 className="font-display text-2xl tracking-wider">Activity</h1>
+          <h1 className="font-display text-2xl tracking-wider">{t('Activity')}</h1>
           <p className="font-mono text-xs mt-1" style={{ color: 'var(--color-ink-dim)' }}>
             {loading
-              ? 'Loading…'
+              ? <InlinePlaceholder />
               : clientName
-                ? `${items.length} active on ${clientName}`
-                : 'No download client configured'}
+                ? tp(items.length, '{n} active on {client}', '{n} active on {client}', { client: clientName })
+                : t('No download client configured')}
           </p>
         </div>
-        <button
-          onClick={refetch}
-          className="px-3 py-1.5 rounded-sm text-xs font-mono uppercase tracking-wider surface-2"
-        >
-          Refresh
-        </button>
       </div>
+      <PageToolbar label={t('Activity')} actions={<ToolbarButton icon={RefreshCw} label={t('Refresh')} onClick={refetch} />} />
 
       {error && <ErrorState error={error} onRetry={refetch} />}
       {!error && loading && !data && <LoadingShimmer />}
 
       {!error && !loading && !clientName && (
         <EmptyState
-          icon="⤓"
-          title="No download client configured"
-          hint="Configure a client in Settings → Download Clients (qBittorrent / Deluge / Transmission / SABnzbd) to see live downloads here."
+          icon={<ArrowDownToLine size={32} />}
+          title={t('No download client configured')}
+          hint={t('Configure a client in Settings → Download Clients (qBittorrent / Deluge / Transmission / SABnzbd) to see live downloads here.')}
         />
       )}
 
       {!error && !loading && clientName && items.length === 0 && (
         <EmptyState
-          icon="⤓"
-          title="Queue is empty"
-          hint="Auto-grab fires every 30 minutes when enabled. You can also manually trigger a sweep from Settings → Schedules."
+          icon={<ArrowDownToLine size={32} />}
+          title={t('Queue is empty')}
+          hint={t('Auto-grab fires every 30 minutes when enabled. You can also manually trigger a sweep from Settings → Schedules.')}
         />
       )}
 
@@ -136,7 +134,7 @@ export default function Activity() {
                 <div className="flex items-center justify-between mt-1 font-mono text-[10px]"
                      style={{ color: 'var(--color-ink-dim)' }}>
                   <span>{Math.round(q.progress * 100)}%</span>
-                  <span>ETA {formatEta(q.eta_seconds)}</span>
+                  <span>{t('ETA {eta}', { eta: formatEta(q.eta_seconds) })}</span>
                 </div>
               </div>
               <button
@@ -144,7 +142,7 @@ export default function Activity() {
                 disabled={!q.info_hash || removing === q.info_hash}
                 className="px-2 py-1 rounded-sm text-[10px] font-mono uppercase tracking-wider surface-2 disabled:opacity-50"
               >
-                {removing === q.info_hash ? '…' : 'Cancel'}
+                {removing === q.info_hash ? '…' : t('Cancel')}
               </button>
             </div>
           ))}
@@ -175,13 +173,13 @@ function Blocklist() {
 
   return (
     <section className="mt-8">
-      <h2 className="font-display text-lg tracking-wider">Blocklist</h2>
+      <h2 className="font-display text-lg tracking-wider">{t('Blocklist')}</h2>
       <p className="font-mono text-xs mt-1 mb-3" style={{ color: 'var(--color-ink-dim)' }}>
-        Releases Arcadarr won't grab again. Remove one to allow it.
+        {t("Releases Arcadarr won't grab again. Remove one to allow it.")}
       </p>
       {error && <ErrorState error={error} onRetry={refetch} />}
       {!error && rows.length === 0 && (
-        <p className="text-sm" style={{ color: 'var(--color-ink-dim)' }}>Nothing blocklisted.</p>
+        <p className="text-sm" style={{ color: 'var(--color-ink-dim)' }}>{t('Nothing blocklisted.')}</p>
       )}
       {rows.length > 0 && (
         <div className="space-y-2">
@@ -189,7 +187,7 @@ function Blocklist() {
             <div key={b.id} className="surface rounded-sm p-3 flex items-start gap-3">
               <div className="flex-1 min-w-0">
                 <div className="text-sm truncate">
-                  {b.game_title ?? 'Unknown game'}
+                  {b.game_title ?? t('Unknown game')}
                   <span className="font-mono text-[10px] ml-2" style={{ color: 'var(--color-ink-dim)' }}>
                     {b.release_title}
                   </span>
@@ -205,7 +203,7 @@ function Blocklist() {
                 disabled={busy === b.id}
                 className="px-2 py-1 rounded-sm text-[10px] font-mono uppercase tracking-wider surface-2 disabled:opacity-50"
               >
-                {busy === b.id ? '…' : 'Remove'}
+                {busy === b.id ? '…' : t('Remove')}
               </button>
             </div>
           ))}

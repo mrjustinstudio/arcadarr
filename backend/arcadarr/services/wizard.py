@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from .. import runtime_config
+from ..words import keep
 
 COMPLETED_AT_KEY = "setup.completed_at"
 
@@ -30,8 +31,8 @@ class DeviceProfile:
 PROFILES: list[DeviceProfile] = [
     DeviceProfile(
         id="no-intro",
-        name="No-Intro standard",
-        description=(
+        name=keep("No-Intro standard"),
+        description=keep(
             "Matches No-Intro filename conventions. Best when you want your "
             "library to round-trip cleanly back into a clrmamepro / Romcenter "
             "workflow."
@@ -41,7 +42,7 @@ PROFILES: list[DeviceProfile] = [
     DeviceProfile(
         id="retroid-pocket",
         name="Retroid Pocket",
-        description=(
+        description=keep(
             "Flat platform folders with simple titles — what RP4 Pro / RP5 "
             "front-ends pick up cleanly without renaming."
         ),
@@ -50,7 +51,7 @@ PROFILES: list[DeviceProfile] = [
     DeviceProfile(
         id="retropie",
         name="RetroPie / EmulationStation",
-        description=(
+        description=keep(
             "ES-compatible naming. Same flat layout as Retroid; included as "
             "a separate preset so you can tweak it without nudging Retroid."
         ),
@@ -59,7 +60,7 @@ PROFILES: list[DeviceProfile] = [
     DeviceProfile(
         id="mister",
         name="MiSTer FPGA",
-        description=(
+        description=keep(
             "Per-core folder layout. We keep our default platform folder "
             "names — rename them in Settings → Platforms to match your "
             "specific MiSTer SD card layout."
@@ -68,8 +69,8 @@ PROFILES: list[DeviceProfile] = [
     ),
     DeviceProfile(
         id="custom",
-        name="Custom",
-        description=(
+        name=keep("Custom"),
+        description=keep(
             "Don't apply a template — leave whatever you have set. Use the "
             "Library template field in Maintenance to edit by hand."
         ),

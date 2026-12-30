@@ -62,9 +62,13 @@ def test_imported_edition_has_quality_score(client, isolated_data_dir):
     assert edition["quality_score"] > 50
 
 
-def test_upgrade_replaces_lower_score_edition(client, isolated_data_dir):
+def test_upgrade_replaces_lower_score_edition(client, isolated_data_dir, monkeypatch):
     """Importing a verified copy of a game that already has an
-    unverified edition replaces the old row."""
+    unverified edition replaces the old row, and notifies "upgraded"."""
+    from arcadarr.services import notifications
+
+    sent = []
+    monkeypatch.setattr(notifications, "emit", lambda event, **ctx: sent.append((event, ctx)))
     library = isolated_data_dir / "library"
 
     # First import: unverified ROM (no dat match).
@@ -93,6 +97,10 @@ def test_upgrade_replaces_lower_score_edition(client, isolated_data_dir):
     # Old edition replaced; we still have one, and its score is higher.
     assert len(after["editions"]) == 1
     assert after["editions"][0]["quality_score"] > initial_score
+    events = [ev for ev, _ in sent]
+    assert events.count("imported") == 1 and events.count("upgraded") == 1
+    upgraded = next(ctx for ev, ctx in sent if ev == "upgraded")
+    assert upgraded["old_score"] == initial_score
 
 
 def test_upgrade_refused_when_existing_outscores(client, isolated_data_dir):

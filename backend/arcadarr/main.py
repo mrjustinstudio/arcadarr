@@ -9,25 +9,28 @@ later batches once the services they orchestrate exist.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import shutil
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 import uvicorn
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
 from . import __version__, proxy, security, verification
 from .api import (
+    backups,
     blocklist,
     calendar,
     collections,
     couch,
     couch_link,
     couch_lobby,
+    covers,
     discover,
     download_clients,
     extras,
@@ -37,6 +40,7 @@ from .api import (
     history,
     import_files,
     indexers,
+    library_folders,
     lists,
     logs,
     metadata,
@@ -52,12 +56,14 @@ from .api import (
     wanted,
     webhooks,
 )
+from .api import moving_over as moving_over_api
 from .api import (
     security as security_api,
 )
 from .api import (
     settings as settings_api,
 )
+from .api import users as users_api
 from .config import settings
 from .db import SessionLocal, init_db
 from .import_lists import import_lists_loop
@@ -70,14 +76,18 @@ from .services.dat_fetcher import dat_fetcher_loop
 from .services.digest import digest_loop
 from .services.discovery import discovery_loop
 from .services.grab_sweep import grab_sweep_loop
+from .services.health_checks import health_loop
 from .services.indexer_registry import reload_cardigann
 from .services.library_audit import library_audit_loop
 from .services.queue_watcher import queue_watcher_loop
 from .services.rescan import rescan_loop
 from .services.seed import seed_platforms, seed_quality_profiles
+from .services.update_check import update_check_loop
+from .words import tr
 
 ROUTERS = [
     games.router,
+    covers.router,
     platforms.router,
     wanted.router,
     queue.router,
@@ -93,6 +103,7 @@ ROUTERS = [
     notifications.router,
     security_api.router,
     import_files.router,
+    backups.router,
     system.router,
     search.router,
     discover.router,
@@ -103,6 +114,9 @@ ROUTERS = [
     extras.router,
     processing.router,
     lists.router,
+    library_folders.router,
+    users_api.router,
+    moving_over_api.router,
     retroachievements.router,
     webhooks.router,
     federation.router,
@@ -112,6 +126,18 @@ ROUTERS = [
     couch_lobby.ws_router,
     couch.router,
 ]
+
+
+class _CachedAssets(StaticFiles):
+    """The built scripts and styles have their content's fingerprint in their
+    names, so a browser may keep each one for a year: a new version has new
+    names. From The Vault."""
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return response
+
 
 LOW_DISK_THRESHOLD_BYTES = 1_073_741_824  # 1 GB
 
@@ -127,12 +153,27 @@ def _box_art_on_start() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logbuffer.install(settings.data_dir)  # first, so startup messages reach the Logs page
-    init_db()
-    if security.keep_existing_install_open():
+    from . import migrations
+
+    try:
+        init_db()
+    except migrations.StartupProblem as exc:
+        # The server still starts, so the browser shows what happened
+        # (startup_problem.py) instead of a connection error; nothing else
+        # runs and the database isn't touched again.
+        logging.getLogger("arcadarr").error("%s. %s", exc.title, exc)
+        app.state.startup_problem = exc
+        yield
+        return
+    if security.turn_sign_in_back_on_once():
         logging.getLogger("arcadarr").warning(
-            "Sign-in is off on this install (as before 0.11). Turn it on in Settings > Security."
+            "Sign-in was off and is now back on. To turn it off again: Settings > Security."
         )
     library_dir.apply_saved()
+    # An upload from a move that didn't finish (Games > Import).
+    from .services import moving_over
+
+    moving_over.cleanup()
     seed_platforms()
     seed_quality_profiles()
     settings.dats_dir.mkdir(parents=True, exist_ok=True)
@@ -150,6 +191,8 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(digest_loop(), name="digest"),
         asyncio.create_task(dat_fetcher_loop(), name="dat_fetcher"),
         asyncio.create_task(import_lists_loop(), name="import_lists"),
+        asyncio.create_task(update_check_loop(), name="update_check"),
+        asyncio.create_task(health_loop(), name="health"),
         # Once per start: box art for scanned games from ES-DE's media
         # folder, then from IGDB (if there's a key) for what ES-DE missed.
         asyncio.create_task(asyncio.to_thread(_box_art_on_start), name="box_art"),
@@ -185,11 +228,68 @@ def _is_page(path: str) -> bool:
     return not (path == "/api" or path.startswith("/api/") or path.startswith("/ws/") or path == "/metrics")
 
 
+def _cross_site_write(request) -> bool:
+    if request.method in ("GET", "HEAD", "OPTIONS"):
+        return False
+    site = (request.headers.get("sec-fetch-site") or "").lower()
+    if site in ("", "same-origin", "none"):
+        return False
+    return not request.headers.get("x-requested-with")
+
+
+# No request body is read past this, signed in or not: without a limit,
+# anyone who can reach Arcadarr could send one of any size, before signing
+# in, and it would be kept in memory. Bigger ones get 413. Everything but
+# the uploads and a few whole-list routes is a few KB; those set their own
+# limit on the route, just above the route's own check so its own words
+# answer first (backups, extras, games, moving_over, system, couch,
+# collections, import_files, lists).
+MAX_BODY = 1024 * 1024
+
+
+def _mark_the_api_description(app: FastAPI, open_exact: set[str], open_prefixes: tuple[str, ...]) -> None:
+    """/openapi.json says who may call each route, from the same rules the
+    sign-in middleware and users.allowed() use: ``security`` on every route
+    that needs sign-in, and ``x-admin-only`` on every one a User may not call.
+    The quality checks ask each route as signed out and as a User and compare
+    (.github/scripts/route_guard_check.py)."""
+    import re
+
+    from . import openapi_public
+    from . import users as users_module
+
+    plain = app.openapi
+
+    def marked() -> dict:
+        if app.openapi_schema is not None:
+            return app.openapi_schema
+        spec = plain()
+        # The same schemes, by the same names, as docs/openapi.json.
+        spec.setdefault("components", {})["securitySchemes"] = dict(openapi_public.SECURITY_SCHEMES)
+        for path, item in spec.get("paths", {}).items():
+            sample = re.sub(r"\{[^}]+\}", "1", path)
+            if sample in open_exact or sample.startswith(open_prefixes):
+                continue
+            for method, op in item.items():
+                if method not in ("get", "post", "put", "patch", "delete"):
+                    continue
+                op["security"] = [{"ApiKeyHeader": []}, {"ApiKeyQuery": []}, {"SessionCookie": []}]
+                if not users_module.allowed(users_module.USER, method.upper(), sample):
+                    op["x-admin-only"] = True
+        app.openapi_schema = spec
+        return spec
+
+    app.openapi = marked
+
+
 def create_app() -> FastAPI:
+    from . import url_base as url_base_module
+
     app = FastAPI(
         title="Arcadarr",
         version=__version__,
         lifespan=lifespan,
+        max_body_size=MAX_BODY,
     )
 
     from starlette.middleware.base import BaseHTTPMiddleware
@@ -201,7 +301,7 @@ def create_app() -> FastAPI:
     # endpoint and the public status endpoint must be reachable so the
     # operator can recover. /api/system/health is whitelisted so
     # external monitors don't need credentials.
-    AUTH_OPEN_PREFIXES = ("/assets/",)
+    AUTH_OPEN_PREFIXES = ("/assets/", "/icons/")
     AUTH_OPEN_EXACT = {
         "/",
         "/favicon.svg",
@@ -215,6 +315,7 @@ def create_app() -> FastAPI:
         "/api/couch/link/start",
         "/api/couch/link/poll",
     }
+    app.state.open_paths = frozenset(AUTH_OPEN_EXACT)  # tests/test_users.py
 
     from .services import couch_devices
 
@@ -222,21 +323,61 @@ def create_app() -> FastAPI:
     # needs to create one.
     SETUP_OPEN_EXACT = {"/api/security/password"}
 
+    from . import users as users_module
+
+    async def _scrubbed(response):
+        """A User's JSON answer with paths, addresses and download links
+        taken out (users.scrub)."""
+        if "application/json" not in (response.headers.get("content-type") or ""):
+            return response
+        body = b"".join([chunk async for chunk in response.body_iterator])
+        try:
+            data = json.loads(body)
+        except ValueError:
+            return Response(body, status_code=response.status_code, media_type=response.media_type)
+        headers = {k: v for k, v in response.headers.items() if k.lower() not in ("content-length",)}
+        return JSONResponse(users_module.scrub(data), status_code=response.status_code, headers=headers)
+
+    async def _as(request, call_next, who):
+        """Run the request as ``who``: refused when the role may not, and a
+        User's answers carry no paths."""
+        path = url_base_module.route_path(request)
+        if request.method in ("GET", "HEAD") and _is_page(path):
+            # The web app's own pages: the app shows a User what's theirs
+            # (AdminOnly says when a page is for admins). The API decides.
+            request.state.who = who
+            return await call_next(request)
+        if not users_module.allowed(who.role, request.method, path):
+            return JSONResponse({"detail": tr("Only admins can do that."), "role": who.role}, status_code=403)
+        request.state.who = who
+        response = await call_next(request)
+        if not who.is_admin:
+            return await _scrubbed(response)
+        return response
+
     class AuthMiddleware(BaseHTTPMiddleware):
         async def dispatch(self, request, call_next):
-            path = request.url.path
+            path = url_base_module.route_path(request)
             if not security_module.is_auth_required():
                 return await call_next(request)
             if path in AUTH_OPEN_EXACT or any(path.startswith(p) for p in AUTH_OPEN_PREFIXES):
+                # Open, but a signed-in person's role still counts (a User's
+                # health answer and status carry no paths).
+                who = security_module.session_who(request.cookies.get(security_module.SESSION_COOKIE))
+                if who is not None and not who.is_admin:
+                    request.state.who = who
+                    return await _scrubbed(await call_next(request))
                 return await call_next(request)
-            if security_module.needs_setup():
+            if path in SETUP_OPEN_EXACT and security_module.awaiting_password():
+                # First run, or an admin's sign-in was reset (reset-auth):
+                # the sign-in page sets that password.
+                return await call_next(request)
+            if security_module.needs_setup() and not security_module.anyone_can_sign_in():
                 # First run: nothing works until the admin account exists.
-                if path in SETUP_OPEN_EXACT:
-                    return await call_next(request)
                 if request.method in ("GET", "HEAD") and _is_page(path):
                     return await call_next(request)
                 return JSONResponse(
-                    {"detail": "Create the admin account first.", "setup_required": True},
+                    {"detail": tr("Create the admin account first."), "setup_required": True},
                     status_code=401,
                 )
             # WebSocket connections are routed through the asgi protocol
@@ -244,13 +385,16 @@ def create_app() -> FastAPI:
             # handler does its own auth check.
             cookie = request.cookies.get(security_module.SESSION_COOKIE)
             api_key = request.headers.get("x-api-key") or request.query_params.get("api_key")
-            identity = security_module.authenticate_request(cookie=cookie, api_key=api_key)
-            if identity is None and path.startswith("/api/couch/") and couch_devices.device_for(request):
+            who = security_module.request_who(
+                cookie=cookie, api_key=api_key, host=proxy.bypass_address(request)
+            )
+            if who is not None:
+                return await _as(request, call_next, who)
+            identity = None
+            if path.startswith("/api/couch/") and couch_devices.device_for(request):
                 # A linked TV's key: good on the couch API only. Its routes
                 # check again; the admin ones refuse a TV's key.
                 identity = "couch_device"
-            if identity is None and security_module.local_bypass_applies(proxy.bypass_address(request)):
-                identity = "local"
             if identity is None:
                 # A signed-out browser opening a page (say /games) gets the
                 # web app, which shows sign-in and comes back to the page.
@@ -258,7 +402,7 @@ def create_app() -> FastAPI:
                 if request.method in ("GET", "HEAD") and _is_page(path):
                     return await call_next(request)
                 return JSONResponse(
-                    {"detail": "Authentication required"},
+                    {"detail": tr("Authentication required")},
                     status_code=401,
                     headers={"WWW-Authenticate": "X-Api-Key"},
                 )
@@ -266,19 +410,57 @@ def create_app() -> FastAPI:
 
     app.add_middleware(AuthMiddleware)
     app.add_middleware(RateLimitMiddleware)
+
+    class CrossSiteMiddleware(BaseHTTPMiddleware):
+        """A change a browser says came from another site, or another app
+        on the same NAS (same-site), is refused unless it carries
+        X-Requested-With, which Arcadarr's pages send and another site
+        can't add (it would need CORS, which Arcadarr never allows). Apps
+        and scripts (RetroCouch, API keys) send no Sec-Fetch-Site, so they
+        aren't affected. Covers signed-in browsers and the "no sign-in on
+        local addresses" option alike."""
+
+        async def dispatch(self, request, call_next):
+            if _cross_site_write(request):
+                return JSONResponse(
+                    {"detail": tr("That change came from another site, so Arcadarr refused it.")},
+                    status_code=403,
+                )
+            return await call_next(request)
+
+    app.add_middleware(CrossSiteMiddleware)
+    # Replies come in the language the page asked for (Accept-Language).
+    from .words import RequestLanguage
+
+    app.add_middleware(RequestLanguage)
+    from .middleware import WebFilesGZip
+
+    app.add_middleware(WebFilesGZip)
     app.add_middleware(SecurityHeadersMiddleware)
     app.add_middleware(AccessLogMiddleware)
     # Outermost: decides which address each request came from before
     # anything else looks (believes X-Forwarded-For only from
     # ARCADARR_TRUSTED_PROXIES).
     app.add_middleware(TrustedProxyMiddleware)
+    # Outside that: when the database couldn't be opened, every request
+    # gets the problem page (or a 503 for the API) and nothing reads the
+    # database, sign-in included.
+    from .startup_problem import StartupProblemMiddleware
+
+    app.add_middleware(StartupProblemMiddleware)
 
     for router in ROUTERS:
         app.include_router(router)
 
     @app.get("/api/system/health")
-    async def health() -> dict:
-        return _health_payload()
+    async def health(request: Request) -> dict:
+        # Open so monitors and RetroCouch TVs can reach it without a key,
+        # but only the overall result is public. Paths, free space and the
+        # per-check detail need sign-in, the API key, or open mode.
+        payload = _health_payload()
+        if _health_caller_signed_in(request):
+            return payload
+        return {k: payload[k] for k in PUBLIC_HEALTH_FIELDS}
 
     @app.get("/metrics", response_class=PlainTextResponse)
     async def metrics() -> str:
@@ -289,7 +471,11 @@ def create_app() -> FastAPI:
         if security_module.is_auth_required():
             cookie = websocket.cookies.get(security_module.SESSION_COOKIE)
             api_key = websocket.headers.get("x-api-key") or websocket.query_params.get("api_key")
-            if security_module.authenticate_request(cookie=cookie, api_key=api_key) is None:
+            who = security_module.request_who(
+                cookie=cookie, api_key=api_key, host=proxy.bypass_address(websocket)
+            )
+            # Live events are for admins (they can name files and folders).
+            if who is None or not who.is_admin:
                 # 1008 = policy violation, the closest match for an auth refusal
                 await websocket.close(code=1008)
                 return
@@ -304,30 +490,43 @@ def create_app() -> FastAPI:
     if static_dir.exists():
         assets_dir = static_dir / "assets"
         if assets_dir.exists():
-            app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
+            app.mount("/assets", _CachedAssets(directory=assets_dir), name="assets")
+        # The light and dark icons (favicon, home screen, manifest).
+        icons_dir = static_dir / "icons"
+        if icons_dir.exists():
+            app.mount("/icons", StaticFiles(directory=icons_dir), name="icons")
 
-        @app.get("/")
-        async def index() -> FileResponse:
-            return FileResponse(static_dir / "index.html")
+        def _index() -> HTMLResponse:
+            return HTMLResponse(
+                url_base_module.render_index(static_dir / "index.html", url_base_module.ACTIVE),
+                headers={"Cache-Control": "no-cache"},
+            )
+
+        @app.get("/", include_in_schema=False)
+        async def index() -> HTMLResponse:
+            return _index()
 
         # PWA: manifest + service worker live at the root so the SW can
         # claim the whole origin scope. /favicon.svg is already served
         # from /assets via Vite's bundle, but the root request below
         # avoids a 404 when a freshly-installed PWA asks for it.
-        @app.get("/manifest.webmanifest")
+        @app.get("/manifest.webmanifest", include_in_schema=False)
         async def manifest() -> FileResponse:
             path = static_dir / "manifest.webmanifest"
-            return FileResponse(path, media_type="application/manifest+json")
+            return Response(
+                url_base_module.render_manifest(path, url_base_module.ACTIVE),
+                media_type="application/manifest+json",
+            )
 
-        @app.get("/sw.js")
+        @app.get("/sw.js", include_in_schema=False)
         async def service_worker() -> FileResponse:
             return FileResponse(
                 static_dir / "sw.js",
                 media_type="application/javascript",
-                headers={"Service-Worker-Allowed": "/"},
+                headers={"Service-Worker-Allowed": f"{url_base_module.ACTIVE}/"},
             )
 
-        @app.get("/favicon.svg")
+        @app.get("/favicon.svg", include_in_schema=False)
         async def favicon() -> FileResponse:
             return FileResponse(static_dir / "favicon.svg", media_type="image/svg+xml")
 
@@ -347,21 +546,61 @@ def create_app() -> FastAPI:
         @app.exception_handler(_StarletteHTTPException)
         async def _spa_or_404(request, exc):
             if exc.status_code == 404 and request.method == "GET":
-                path = request.url.path
+                path = url_base_module.route_path(request)
                 if not (
                     path.startswith("/api/")
                     or path.startswith("/ws/")
                     or path == "/metrics"
                     or path.startswith("/assets/")
+                    or path.startswith("/icons/")
                 ):
-                    return FileResponse(static_dir / "index.html")
+                    return _index()
             return _JSONResponse(
                 {"detail": exc.detail},
                 status_code=exc.status_code,
                 headers=getattr(exc, "headers", None),
             )
 
+    # A whole number past what SQLite holds (2**63 - 1) in an id, a query
+    # value or a body field can never match a row or be saved: it is the
+    # caller's mistake, so a 422, never a 500. One handler covers every route,
+    # the ones added later included. A write that got that far rolls back with
+    # its session.
+    from starlette.responses import JSONResponse as _TooBigResponse
+
+    @app.exception_handler(OverflowError)
+    async def _too_big(request, exc):
+        return _TooBigResponse(
+            {"detail": tr("A number is too big. Whole numbers go up to {max}.", max=f"{2**63 - 1}")},
+            status_code=422,
+        )
+
+    _mark_the_api_description(app, AUTH_OPEN_EXACT, AUTH_OPEN_PREFIXES)
+
+    # Outermost, so every route above works under the URL base.
+    url_base_module.ACTIVE = url_base_module.resolve()
+    if url_base_module.ACTIVE:
+        app.add_middleware(url_base_module.UrlBaseMiddleware, base=url_base_module.ACTIVE)
     return app
+
+
+# What the open health endpoint shows a caller who isn't signed in: the
+# overall result and version, plus what a RetroCouch TV scanning the network
+# needs to recognise this server.
+# "database" is what the Docker HEALTHCHECK reads: only Arcadarr itself and
+# its own database, never a library folder, the disk or another app.
+PUBLIC_HEALTH_FIELDS = ("status", "version", "app", "couch", "server_name", "database")
+
+
+def _health_caller_signed_in(request: Request) -> bool:
+    if not security.is_auth_required():
+        return True
+    # Admins only: a User gets the public part, like a monitor (the detail
+    # names paths and free space).
+    cookie = request.cookies.get(security.SESSION_COOKIE)
+    api_key = request.headers.get("x-api-key") or request.query_params.get("api_key")
+    who = security.request_who(cookie=cookie, api_key=api_key, host=proxy.bypass_address(request))
+    return who is not None and who.is_admin
 
 
 def _health_payload() -> dict:
@@ -389,8 +628,8 @@ def _health_payload() -> dict:
     except Exception:
         disk_ok = False
 
-    lib = library_dir.status()
-    lib_ok = lib["writable"]
+    lib = library_dir.health()
+    lib_ok = lib["ok"]
 
     from .api.couch_link import server_name
 
@@ -400,7 +639,8 @@ def _health_payload() -> dict:
         name = "Arcadarr"
 
     return {
-        "status": "ok" if (db_ok and disk_ok) else "degraded",
+        "status": "ok" if (db_ok and disk_ok and lib_ok) else "degraded",
+        "database": "ok" if db_ok else "failing",
         # How a RetroCouch TV scanning the network knows this is Arcadarr
         # with the couch API, and what to call it.
         "app": "arcadarr",
@@ -409,14 +649,17 @@ def _health_payload() -> dict:
         "version": __version__,
         "checks": {
             "db_write": {"ok": db_ok, "error": db_error},
-            # A missing library is reported, not counted against "status":
-            # Arcadarr still works without one (files stay where they land).
+            # Counts against "status" only when Arcadarr needs to write
+            # there: no library folder, or a read-only in-place library, is ok.
             "library": {
                 "ok": lib_ok,
                 "path": lib["path"],
                 "exists": lib["exists"],
                 "writable": lib["writable"],
                 "source": lib["source"],
+                "organize": lib["organize"],
+                "read_only": lib.get("read_only", False),
+                "message": lib["message"],
             },
             "disk_space": {
                 "ok": disk_ok,
@@ -511,8 +754,14 @@ def _render_metrics() -> str:
 app = create_app()
 
 
+# How long a stop waits for open requests and sockets before closing them.
+SHUTDOWN_GRACE_SECONDS = 10
+
+
 def _serve() -> None:
-    uvicorn.run(
+    from .services import lifecycle
+
+    config = uvicorn.Config(
         "arcadarr.main:app",
         host=settings.host,
         port=settings.port,
@@ -520,25 +769,50 @@ def _serve() -> None:
         # TrustedProxyMiddleware (inside the app) handles X-Forwarded-*,
         # so uvicorn must not rewrite the address first.
         proxy_headers=False,
+        # Open pages keep a live-updates socket open; without a limit a
+        # restart would wait for every browser tab to close.
+        timeout_graceful_shutdown=SHUTDOWN_GRACE_SECONDS,
     )
+    server = uvicorn.Server(config)
+    # Restart and Shut down in the web app stop this server gracefully.
+    lifecycle.server = server
+    server.run()
+    lifecycle.after_server_stopped()
 
 
-def _reset_auth() -> None:
-    """Forgotten-password recovery: clear the password, the main API key,
-    the local-address opt-out and every session. Sign-in stays required,
-    so the next visit shows "create your admin account"."""
+def _reset_auth(name: str | None = None) -> None:
+    """Forgotten-password recovery: clear one admin's password (``--name``,
+    or the first admin), the main API key and the local-address opt-out.
+    Everyone else keeps their password. Sign-in stays required, so the next
+    visit lets that admin set a new password."""
     from . import security as _security
     from .db import init_db
+    from .users import UserError
 
-    # The reset_auth_state helper writes to the Setting table, so the
-    # DB has to exist. init_db is idempotent.
+    # The reset_auth_state helper writes to the database, so it has to
+    # exist. init_db is idempotent.
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     init_db()
-    _security.reset_auth_state()
-    print("Sign-in reset: the password, the main API key and the local-address setting")
-    print("are cleared, and every browser is signed out. Sign-in is still required:")
-    print("open Arcadarr and create a new admin account. Named API keys are kept.")
+    try:
+        who = _security.reset_auth_state(name)
+    except UserError as e:
+        print(str(e))
+        raise SystemExit(1) from e
+    if who:
+        print(f"Sign-in reset for the admin “{who}”: open Arcadarr and set a new password for them.")
+        print("Everyone else keeps their password. The main API key and the local-address")
+        print("setting are cleared too; named API keys are kept.")
+    else:
+        print("Sign-in reset: there's no account yet. Open Arcadarr and create the admin account.")
     print(f"Data dir: {settings.data_dir}")
+    from . import config as _config
+
+    if _config.data_dir_source == "legacy":
+        print(
+            f"Notice: using ./data in the folder Arcadarr started from ({settings.data_dir.resolve()}). "
+            f"New installs keep their data in {_config.user_data_dir()}; to keep using this folder "
+            "from anywhere, set ARCADARR_DATA_DIR to it."
+        )
 
 
 def run(argv: list[str] | None = None) -> None:
@@ -555,7 +829,7 @@ def run(argv: list[str] | None = None) -> None:
     cmd = args.cmd or "serve"
 
     if cmd == "reset-auth":
-        _reset_auth()
+        _reset_auth(getattr(args, "name", None))
         return
     if cmd == "serve":
         _serve()

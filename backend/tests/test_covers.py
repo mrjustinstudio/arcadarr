@@ -163,8 +163,10 @@ def test_get_cover_redirects_to_remote_when_local_missing(client, fake_image_res
     # Manually clear the cached cover so we exercise the redirect path.
     covers.remove_cover(g["id"])
     res = client.get(f"/api/games/{g['id']}/cover", follow_redirects=False)
+    # Through Arcadarr's cover proxy, never straight to the other site
+    # (img-src 'self').
     assert res.status_code == 302
-    assert res.headers["location"] == "https://example/cover.png"
+    assert res.headers["location"] == "/api/covers?url=https%3A%2F%2Fexample%2Fcover.png"
 
 
 def test_get_cover_404_when_no_cover_url(client):

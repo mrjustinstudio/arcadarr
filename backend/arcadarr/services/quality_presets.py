@@ -7,11 +7,13 @@ of the ``QualityProfile`` model.
 
 from __future__ import annotations
 
+from ..words import keep
+
 PRESETS: list[dict] = [
     {
         "id": "usa-verified",
-        "name": "USA verified-only",
-        "summary": (
+        "name": keep("USA verified-only"),
+        "summary": keep(
             "USA region preference, only No-Intro / Redump verified ROMs are "
             "acceptable, beta/proto/demo are rejected outright."
         ),
@@ -27,8 +29,8 @@ PRESETS: list[dict] = [
     },
     {
         "id": "japan-verified",
-        "name": "Japan verified-only",
-        "summary": (
+        "name": keep("Japan verified-only"),
+        "summary": keep(
             "Japan region preference for collectors who want JP originals. "
             "Same verified-only stance as the USA preset."
         ),
@@ -44,8 +46,8 @@ PRESETS: list[dict] = [
     },
     {
         "id": "europe-pal",
-        "name": "Europe PAL preference",
-        "summary": "Europe region first, USA fallback, no Japan unless nothing else.",
+        "name": keep("Europe PAL preference"),
+        "summary": keep("Europe region first, USA fallback, no Japan unless nothing else."),
         "profile": {
             "name": "Europe PAL preference",
             "categories": ["home_console", "handheld"],
@@ -58,8 +60,8 @@ PRESETS: list[dict] = [
     },
     {
         "id": "any-clean",
-        "name": "Any region, clean dump",
-        "summary": (
+        "name": keep("Any region, clean dump"),
+        "summary": keep(
             "No region preference — whatever lands first as long as it's not "
             "a known bad dump or beta/proto. Best for filling gaps quickly."
         ),
@@ -75,8 +77,8 @@ PRESETS: list[dict] = [
     },
     {
         "id": "smallest-size",
-        "name": "Smallest acceptable size",
-        "summary": (
+        "name": keep("Smallest acceptable size"),
+        "summary": keep(
             "Discourages re-released editions that bundle DLC / extras. "
             "Sets a max size cap based on platform conventions; combine "
             "with require_verified for strictest pick."

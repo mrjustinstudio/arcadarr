@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Home-screen icon a phone may crop to any shape: full bleed, the letter
+       inside the middle 80%. -->
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ff3fc0"/>
+      <stop offset="1" stop-color="#a855f7"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" fill="url(#g)"/>
+  <path fill="#0c0c1a" transform="translate(32 32) scale(0.7) translate(-32 -32)" d="M26 12h12v6h6v6h6v28h-6V40H20v12h-6V24h6v-6h6zM20 24v10h24V24h-6v-6H26v6z"/>
+</svg>

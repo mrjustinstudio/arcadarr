@@ -8,6 +8,7 @@ from pydantic import BaseModel
 from .. import runtime_config, verification
 from ..config import settings
 from ..services import intervals, loop_status, wizard
+from ..words import tr
 
 router = APIRouter(prefix="/api/system", tags=["system"])
 
@@ -113,11 +114,11 @@ def create_dat_source(payload: DatSourceIn) -> DatSourceOut:
     if payload.classification not in {"nointro", "redump", "unknown"}:
         raise HTTPException(
             status_code=400,
-            detail="classification must be one of nointro / redump / unknown",
+            detail=tr("classification must be one of nointro / redump / unknown"),
         )
     with SessionLocal() as s:
         if s.scalar(select(DatSource).where(DatSource.name == payload.name)) is not None:
-            raise HTTPException(status_code=409, detail="A source with that name exists.")
+            raise HTTPException(status_code=409, detail=tr("A source with that name exists."))
         row = DatSource(
             name=payload.name,
             url=payload.url,
@@ -148,7 +149,7 @@ def delete_dat_source(source_id: int) -> None:
     with SessionLocal() as s:
         row = s.get(DatSource, source_id)
         if row is None:
-            raise HTTPException(status_code=404, detail="Source not found")
+            raise HTTPException(status_code=404, detail=tr("Source not found"))
         s.delete(row)
         s.commit()
 
@@ -160,7 +161,11 @@ def run_dat_fetcher_now() -> dict:
     return run_dat_fetcher()
 
 
-@router.post("/dats/upload", response_model=list[DatInfo])
+# The dat's own limit (MAX_DAT_BYTES) answers first, in its own words.
+MAX_DAT_BYTES = 200 * 1024 * 1024  # as the dat fetcher's limit
+
+
+@router.post("/dats/upload", response_model=list[DatInfo], max_body_size=MAX_DAT_BYTES + 1024 * 1024)
 async def upload_dat(file: UploadFile = File(...)) -> list[DatInfo]:
     """Accept a single .dat / .xml file and drop it into the dats dir
     alongside whatever's already there. Source classification still
@@ -169,13 +174,18 @@ async def upload_dat(file: UploadFile = File(...)) -> list[DatInfo]:
     if not file.filename or not file.filename.lower().endswith((".dat", ".xml")):
         raise HTTPException(
             status_code=400,
-            detail="Cover must be a .dat or .xml Logiqx file.",
+            detail=tr("It must be a .dat or .xml Logiqx file."),
         )
     settings.dats_dir.mkdir(parents=True, exist_ok=True)
-    target = settings.dats_dir / file.filename
-    body = await file.read()
+    # Only the name: a path in it (../) would put the file somewhere else.
+    target = settings.dats_dir / file.filename.replace("\\", "/").rsplit("/", 1)[-1]
+    body = await file.read(MAX_DAT_BYTES + 1)
     if not body:
-        raise HTTPException(status_code=400, detail="Empty file.")
+        raise HTTPException(status_code=400, detail=tr("Empty file."))
+    if len(body) > MAX_DAT_BYTES:
+        raise HTTPException(
+            status_code=413, detail=tr("That file is bigger than 200 MB, too big to be a dat file.")
+        )
     target.write_bytes(body)
     verification.load_all_dats(settings.dats_dir)
     return list_dats()
@@ -264,7 +274,7 @@ def trigger_loop(name: str) -> LoopRunOut:
 
         runner = run_import_lists
     else:
-        raise HTTPException(status_code=404, detail=f"Unknown loop: {name}")
+        raise HTTPException(status_code=404, detail=tr("Unknown loop: {name}", name=name))
 
     import time
 
@@ -321,7 +331,7 @@ class WizardComplete(BaseModel):
 @router.get("/wizard/presets", response_model=list[WizardPreset])
 def wizard_presets() -> list[WizardPreset]:
     return [
-        WizardPreset(id=p.id, name=p.name, description=p.description, template=p.template)
+        WizardPreset(id=p.id, name=tr(p.name), description=tr(p.description), template=p.template)
         for p in wizard.PROFILES
     ]
 
@@ -432,6 +442,111 @@ class VersionOut(BaseModel):
     started_at: str
 
 
+@router.get("/status")
+def status(refresh: bool = False) -> dict:
+    """System > Status: version, database, last backup, next jobs and the
+    health checks. ``refresh`` redoes the network checks now."""
+    from .. import db, migrations
+    from ..config import settings
+    from ..services import backup, health_checks, update_check
+
+    checks = health_checks.run(refresh=refresh)
+    engine = db.get_engine()
+    external = backup.external_database()
+    size = None
+    if not external and settings.db_path.exists():
+        size = settings.db_path.stat().st_size
+        for extra in ("-wal",):
+            p = settings.db_path.with_name(settings.db_path.name + extra)
+            if p.exists():
+                size += p.stat().st_size
+    backups = backup.list_backups()
+
+    jobs = []
+    for name in [*KNOWN_LOOPS, "update_check", "health"]:
+        last = loop_status.last_run(name)
+        enabled = (
+            update_check.is_enabled()
+            if name == "update_check"
+            else True
+            if name == "health"
+            else intervals.is_enabled(name)
+        )
+        jobs.append(
+            {
+                "name": name,
+                "enabled": enabled,
+                "next_run_at": loop_status.next_run(name) if enabled else None,
+                "last_run_at": last.finished_at if last else None,
+                "last_ok": last.ok if last else None,
+                "last_message": last.message if last else None,
+            }
+        )
+    jobs.sort(key=lambda j: (j["next_run_at"] is None, j["next_run_at"] or 0))
+
+    return {
+        "version": _package_version(),
+        "python_version": _sys.version.split()[0],
+        "platform": f"{_stdlib_platform.system()} {_stdlib_platform.machine()}",
+        "started_at": _STARTED_AT,
+        "schema_version": migrations.current_version(engine),
+        "latest_schema_version": migrations.latest_version(),
+        "database": {
+            "kind": engine.dialect.name,
+            "size_bytes": size,
+            "path": None if external else str(settings.db_path),
+        },
+        "data_dir": str(settings.data_dir),
+        "last_backup": backups[0] if backups else None,
+        "backup_enabled": intervals.is_enabled("backup"),
+        "jobs": jobs,
+        "health": health_checks.summary(checks),
+        "checks": checks,
+        "update": update_check.state(),
+    }
+
+
+@router.get("/url-base")
+def url_base_state() -> dict:
+    """Settings > General: the URL base saved, set by the environment, in
+    use now, and whether a restart is needed for the saved one."""
+    from .. import url_base
+
+    nxt = url_base.resolve()
+    return {
+        "saved": url_base.saved(),
+        "env": url_base.from_env(),
+        "active": url_base.ACTIVE,
+        "next": nxt,
+        "restart_needed": nxt != url_base.ACTIVE,
+    }
+
+
+@router.get("/update")
+def update_state() -> dict:
+    """What the daily "new version available" check last found."""
+    from ..services import update_check
+
+    return update_check.state()
+
+
+@router.get("/update/releases")
+def update_releases(refresh: bool = False) -> dict:
+    """Recent releases and their notes for System > Updates (fetched from
+    GitHub only when stale, and never with the update check off)."""
+    from ..services import update_check
+
+    return update_check.releases(force=refresh)
+
+
+@router.post("/update/check")
+def update_check_now() -> dict:
+    """Check GitHub now (Settings > About > Check now)."""
+    from ..services import update_check
+
+    return update_check.check_now()
+
+
 @router.get("/version", response_model=VersionOut)
 def get_version() -> VersionOut:
     return VersionOut(
@@ -441,3 +556,69 @@ def get_version() -> VersionOut:
         hostname=_socket.gethostname(),
         started_at=_STARTED_AT,
     )
+
+
+# ---- Restart / Shut down (DESIGN-RULES B1.4) -------------------------------
+
+
+class LifecycleOut(BaseModel):
+    can_shut_down: bool
+    in_container: bool
+    stopping: bool
+    busy: list[str]
+
+
+@router.get("/lifecycle", response_model=LifecycleOut)
+def lifecycle_state() -> LifecycleOut:
+    """What the account menu may offer. In a container only Restart: the
+    container's restart policy would start the app again after a shut-down."""
+    from ..services import lifecycle
+
+    return LifecycleOut(
+        can_shut_down=lifecycle.can_shut_down(),
+        in_container=lifecycle.in_container(),
+        stopping=lifecycle.stopping(),
+        busy=lifecycle.running(),
+    )
+
+
+_STOP_TASKS: set = set()
+
+
+def _start_stop(action: str) -> dict:
+    import asyncio
+
+    from ..services import events as events_bus
+    from ..services import lifecycle
+
+    busy = lifecycle.running()
+    events_bus.publish("lifecycle", action=action, busy=", ".join(busy))
+    if not lifecycle.stopping():
+        task = asyncio.get_running_loop().create_task(lifecycle.stop(action))
+        # Keep a reference: the loop only holds tasks weakly.
+        _STOP_TASKS.add(task)
+        task.add_done_callback(_STOP_TASKS.discard)
+    return {"status": "restarting" if action == "restart" else "shutting down", "waiting_for": busy}
+
+
+@router.post("/restart")
+async def restart() -> dict:
+    """Restart once running file moves and database writes are done."""
+    return _start_stop("restart")
+
+
+@router.post("/shutdown")
+async def shutdown() -> dict:
+    """Stop once running work is done. Not in a container (it would only
+    start again); stop the container from the host instead."""
+    from ..services import lifecycle
+
+    if not lifecycle.can_shut_down():
+        raise HTTPException(
+            409,
+            tr(
+                "Arcadarr runs in a container, which starts it again after a shut-down. "
+                "Stop the container instead."
+            ),
+        )
+    return _start_stop("shutdown")

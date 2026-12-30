@@ -25,6 +25,8 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ..words import tr
+
 # Compiled here so dat-loading is a pure CPU task — no logging, no DB.
 BAD_DUMP_PATTERN = re.compile(r"\[b\d*\]|\(Bad(?:\s*Dump)?\)", re.IGNORECASE)
 
@@ -89,12 +91,12 @@ def parse_dat_file(path: Path) -> DatIndex:
     try:
         event, elem = next(iterator)
     except StopIteration as exc:
-        raise ValueError(f"Empty XML file: {path}") from exc
+        raise ValueError(tr("Empty XML file: {path}", path=path)) from exc
     if event != "start":
-        raise ValueError(f"Unexpected event ordering in {path}")
+        raise ValueError(tr("Unexpected event ordering in {path}", path=path))
     root_tag = elem.tag
     if root_tag.lower() != "datafile":
-        raise ValueError(f"Not a Logiqx datfile (root tag: {root_tag})")
+        raise ValueError(tr("Not a Logiqx datfile (root tag: {root_tag})", root_tag=root_tag))
 
     # Collect synthetic header + classify source up front so the rest
     # of the pass can stream through games without keeping state.

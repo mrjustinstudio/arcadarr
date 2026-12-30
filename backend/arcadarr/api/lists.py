@@ -49,8 +49,11 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ..csvsafe import plain_cell, spreadsheet_cell
 from ..db import SessionLocal
 from ..models import Collection, Game, Platform, collection_game
+from ..words import tr
+from .settings import TestValues
 
 router = APIRouter(prefix="/api/lists", tags=["lists"])
 
@@ -153,7 +156,7 @@ def export_list(
     writer = csv.DictWriter(buf, fieldnames=list(CSV_FIELDS))
     writer.writeheader()
     for game in payload["games"]:
-        writer.writerow({k: game.get(k, "") for k in CSV_FIELDS})
+        writer.writerow({k: spreadsheet_cell(game.get(k, "")) for k in CSV_FIELDS})
     return StreamingResponse(
         iter([buf.getvalue()]),
         media_type="text/csv",
@@ -196,7 +199,7 @@ class ImportResult(BaseModel):
 
 def _coerce_csv_row(row: dict) -> dict:
     """CSV strings → typed-ish dict suitable for ImportEntry."""
-    out = dict(row)
+    out = {k: plain_cell(v) for k, v in row.items()}
     if "monitored" in out:
         out["monitored"] = out["monitored"].strip().lower() in (
             "1",
@@ -334,13 +337,17 @@ def _apply_import(
     )
 
 
-@router.post("/import", response_model=ImportResult)
+# A whole library's list (export, then import elsewhere).
+IMPORT_MAX_BYTES = 32 * 1024 * 1024
+
+
+@router.post("/import", response_model=ImportResult, max_body_size=IMPORT_MAX_BYTES)
 def import_list(
     payload: ImportRequest,
     s: Session = Depends(_session),
 ) -> ImportResult:
     if not payload.games:
-        raise HTTPException(status_code=400, detail="No games supplied.")
+        raise HTTPException(status_code=400, detail=tr("No games supplied."))
     return _apply_import(s, payload)
 
 
@@ -350,7 +357,7 @@ class CsvImportRequest(BaseModel):
     dry_run: bool = False
 
 
-@router.post("/import-csv", response_model=ImportResult)
+@router.post("/import-csv", response_model=ImportResult, max_body_size=IMPORT_MAX_BYTES)
 def import_csv(
     payload: CsvImportRequest,
     s: Session = Depends(_session),
@@ -363,10 +370,10 @@ def import_csv(
         except Exception as e:
             raise HTTPException(
                 status_code=400,
-                detail=f"Bad CSV row {raw}: {e}",
+                detail=tr("Bad CSV row {raw}: {e}", raw=raw, e=e),
             ) from e
     if not entries:
-        raise HTTPException(status_code=400, detail="CSV produced zero rows.")
+        raise HTTPException(status_code=400, detail=tr("CSV produced zero rows."))
     req = ImportRequest(
         games=entries,
         update_existing=payload.update_existing,
@@ -399,12 +406,15 @@ def list_sources() -> list[ListSourceOut]:
 
 
 @router.post("/sources/{name}/test")
-def test_source(name: str) -> dict:
-    from .. import import_lists
+def test_source(name: str, payload: TestValues | None = None) -> dict:
+    """Reads the list with the values in the body (the form, saved or not)."""
+    from .. import import_lists, runtime_config
+    from .settings import test_overrides
 
     if name not in import_lists.LISTS:
-        raise HTTPException(status_code=404, detail=f"Unknown list: {name}")
-    ok, message = import_lists.test_list(name)
+        raise HTTPException(status_code=404, detail=tr("Unknown list: {name}", name=name))
+    with runtime_config.overriding(test_overrides(payload)):
+        ok, message = import_lists.test_list(name)
     return {"ok": ok, "message": message}
 
 
@@ -415,5 +425,5 @@ def sync_sources(dry_run: bool = False, only: str | None = None) -> dict:
     from .. import import_lists
 
     if only is not None and only not in import_lists.LISTS:
-        raise HTTPException(status_code=404, detail=f"Unknown list: {only}")
+        raise HTTPException(status_code=404, detail=tr("Unknown list: {only}", only=only))
     return import_lists.sync(dry_run=dry_run, only=only)

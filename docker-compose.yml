@@ -13,9 +13,12 @@ services:
       PUID: ${PUID:-1000}
       PGID: ${PGID:-1000}
       TZ: ${TZ:-UTC}
+      # A read-only, in-place library (mounted :ro below)? Set this to
+      # false: imports stay where they land and /library is only read.
+      # ARCADARR_LIBRARY_ORGANIZE: "false"
     volumes:
       - ./data:/data
-      # Point this at your ROM library root.
+      # Point this at your ROM library root (add :ro for an in-place library).
       # - /path/to/roms:/library
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:6502/api/system/health').read()"]

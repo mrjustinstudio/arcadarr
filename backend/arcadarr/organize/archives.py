@@ -26,6 +26,8 @@ import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ..words import tr
+
 ARCHIVE_EXTENSIONS = (".zip", ".tar", ".tar.gz", ".tgz", ".7z", ".rar", ".zst", ".tar.zst")
 
 
@@ -65,6 +67,13 @@ def detect_format(path: Path) -> str | None:
     return None
 
 
+def _outside(target: Path, resolved: Path) -> bool:
+    """An entry that would land anywhere but strictly inside ``target``. A
+    plain prefix check let ``../.extracted-ab/x`` past ``.extracted-a``."""
+    root = target.resolve()
+    return resolved == root or root not in resolved.parents
+
+
 # ---------- Native ----------
 
 
@@ -74,15 +83,15 @@ def _extract_zip(path: Path, target: Path) -> ExtractResult:
             # Reject path traversal — never trust archive entry names.
             for name in zf.namelist():
                 resolved = (target / name).resolve()
-                if not str(resolved).startswith(str(target.resolve())):
+                if _outside(target, resolved):
                     return ExtractResult(
                         ok=False,
                         format="zip",
-                        error=f"Refusing to extract unsafe entry {name!r}.",
+                        error=tr("Refusing to extract unsafe entry {name}.", name=repr(name)),
                     )
             zf.extractall(target)
     except zipfile.BadZipFile as e:
-        return ExtractResult(ok=False, format="zip", error=f"Bad ZIP: {e}")
+        return ExtractResult(ok=False, format="zip", error=tr("Bad ZIP: {e}", e=e))
     return _result(target, "zip")
 
 
@@ -91,16 +100,16 @@ def _extract_tar(path: Path, target: Path) -> ExtractResult:
         with tarfile.open(path) as tf:
             for member in tf.getmembers():
                 resolved = (target / member.name).resolve()
-                if not str(resolved).startswith(str(target.resolve())):
+                if _outside(target, resolved):
                     return ExtractResult(
                         ok=False,
                         format="tar",
-                        error=f"Refusing to extract unsafe entry {member.name!r}.",
+                        error=tr("Refusing to extract unsafe entry {name}.", name=repr(member.name)),
                     )
             # ``filter='data'`` is the post-CVE-2025 safe default.
             tf.extractall(target, filter="data")
     except tarfile.TarError as e:
-        return ExtractResult(ok=False, format="tar", error=f"Bad TAR: {e}")
+        return ExtractResult(ok=False, format="tar", error=tr("Bad TAR: {e}", e=e))
     return _result(target, "tar")
 
 
@@ -114,13 +123,20 @@ def _extract_7z(path: Path, target: Path) -> ExtractResult:
         return ExtractResult(
             ok=False,
             format="7z",
-            error="7z support requires py7zr. Install with: pip install py7zr",
+            error=tr("7z support requires py7zr. Install with: pip install py7zr"),
         )
     try:
         with py7zr.SevenZipFile(path, "r") as sz:
+            for name in sz.getnames():
+                if _outside(target, (target / name).resolve()):
+                    return ExtractResult(
+                        ok=False,
+                        format="7z",
+                        error=tr("Refusing to extract unsafe entry {name}.", name=repr(name)),
+                    )
             sz.extractall(path=target)
     except Exception as e:  # py7zr raises a variety; treat all the same
-        return ExtractResult(ok=False, format="7z", error=f"Bad 7z: {e}")
+        return ExtractResult(ok=False, format="7z", error=tr("Bad 7z: {e}", e=e))
     return _result(target, "7z")
 
 
@@ -131,27 +147,27 @@ def _extract_rar(path: Path, target: Path) -> ExtractResult:
         return ExtractResult(
             ok=False,
             format="rar",
-            error="RAR support requires rarfile. Install with: pip install rarfile",
+            error=tr("RAR support requires rarfile. Install with: pip install rarfile"),
         )
     if shutil.which("unrar") is None and shutil.which("unar") is None:
         return ExtractResult(
             ok=False,
             format="rar",
-            error="RAR support also requires the 'unrar' (or 'unar') binary on PATH.",
+            error=tr("RAR support also requires the 'unrar' (or 'unar') binary on PATH."),
         )
     try:
         with rarfile.RarFile(path) as rf:
             for name in rf.namelist():
                 resolved = (target / name).resolve()
-                if not str(resolved).startswith(str(target.resolve())):
+                if _outside(target, resolved):
                     return ExtractResult(
                         ok=False,
                         format="rar",
-                        error=f"Refusing to extract unsafe entry {name!r}.",
+                        error=tr("Refusing to extract unsafe entry {name}.", name=repr(name)),
                     )
             rf.extractall(target)
     except rarfile.Error as e:
-        return ExtractResult(ok=False, format="rar", error=f"Bad RAR: {e}")
+        return ExtractResult(ok=False, format="rar", error=tr("Bad RAR: {e}", e=e))
     return _result(target, "rar")
 
 
@@ -165,7 +181,7 @@ def _extract_zst(path: Path, target: Path) -> ExtractResult:
         return ExtractResult(
             ok=False,
             format="zst",
-            error="Zstd support requires zstandard. Install with: pip install zstandard",
+            error=tr("Zstd support requires zstandard. Install with: pip install zstandard"),
         )
 
     is_tar = path.name.lower().endswith(".tar.zst")
@@ -177,7 +193,7 @@ def _extract_zst(path: Path, target: Path) -> ExtractResult:
         with path.open("rb") as src, out_path.open("wb") as dst:
             dctx.copy_stream(src, dst)
     except zstd.ZstdError as e:
-        return ExtractResult(ok=False, format="zst", error=f"Bad zstd: {e}")
+        return ExtractResult(ok=False, format="zst", error=tr("Bad zstd: {e}", e=e))
 
     if is_tar:
         # Replace the intermediate tar with the untarred contents.
@@ -197,13 +213,13 @@ def extract(path: Path, target_dir: Path) -> ExtractResult:
     if necessary. Never raises on supported-but-unavailable formats —
     returns a result with ``ok=False`` and a human message instead."""
     if not path.exists():
-        return ExtractResult(ok=False, error=f"Archive not found: {path}")
+        return ExtractResult(ok=False, error=tr("Archive not found: {path}", path=path))
     target_dir.mkdir(parents=True, exist_ok=True)
     fmt = detect_format(path)
     if fmt is None:
         return ExtractResult(
             ok=False,
-            error=f"Not a supported archive format: {path.name}",
+            error=tr("Not a supported archive format: {name}", name=path.name),
         )
     if fmt == "zip":
         return _extract_zip(path, target_dir)
@@ -215,11 +231,12 @@ def extract(path: Path, target_dir: Path) -> ExtractResult:
         return _extract_rar(path, target_dir)
     if fmt in ("zst", "tar.zst"):
         return _extract_zst(path, target_dir)
-    return ExtractResult(ok=False, error=f"Unsupported format: {fmt}")
+    return ExtractResult(ok=False, error=tr("Unsupported format: {fmt}", fmt=fmt))
 
 
 def _result(target: Path, fmt: str) -> ExtractResult:
-    files = [p for p in target.rglob("*") if p.is_file()]
+    # Links an archive made are left out: one could point anywhere.
+    files = [p for p in target.rglob("*") if p.is_file() and not p.is_symlink()]
     return ExtractResult(ok=True, target_dir=target, files=files, format=fmt)
 
 
@@ -252,7 +269,7 @@ def capabilities() -> dict[str, dict]:
         out["rar"] = {
             "available": bin_present,
             "kind": "optional",
-            "hint": None if bin_present else "Install the 'unrar' or 'unar' binary",
+            "hint": None if bin_present else tr("Install the 'unrar' or 'unar' binary"),
         }
     except ImportError:
         out["rar"] = {

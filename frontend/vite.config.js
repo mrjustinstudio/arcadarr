@@ -17,6 +17,9 @@ export default defineConfig({
       '/ws': { target: 'ws://localhost:6502', ws: true },
     },
   },
+  // Relative asset paths, so the built app works under a URL base
+  // (e.g. /arcadarr). The server fills the base into index.html.
+  base: './',
   build: {
     outDir: '../backend/arcadarr/static',
     emptyOutDir: true,

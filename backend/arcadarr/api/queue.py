@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from .. import download
 from ..db import SessionLocal
 from ..models import Game, Grab, GrabStatus
+from ..words import tr
 
 router = APIRouter(prefix="/api/queue", tags=["queue"])
 
@@ -97,7 +98,7 @@ def remove_from_queue(
 ) -> None:
     client = download.get_active_client()
     if client is None:
-        raise HTTPException(status_code=400, detail="No download client configured.")
+        raise HTTPException(status_code=400, detail=tr("No download client configured."))
     try:
         client.remove(info_hash, delete_files=delete_files)
     except Exception as e:

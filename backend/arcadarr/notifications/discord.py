@@ -11,6 +11,7 @@ from typing import Any
 import httpx
 
 from .. import runtime_config
+from ..words import tr
 from .base import render_default_text
 
 URL_KEY = "notifications.discord.webhook_url"
@@ -61,8 +62,8 @@ class DiscordChannel:
     def test(self) -> tuple[bool, str]:
         try:
             self.send("test", {"title": "Arcadarr", "message": "Test from Settings."})
-            return True, "Sent test embed."
+            return True, tr("Sent test embed.")
         except httpx.HTTPStatusError as e:
-            return False, f"HTTP {e.response.status_code} from Discord."
+            return False, tr("HTTP {status_code} from Discord.", status_code=e.response.status_code)
         except httpx.HTTPError as e:
-            return False, f"Network error: {e!s}"
+            return False, tr("Network error: {e}", e=e)

@@ -8,6 +8,7 @@ after any mutation. Never set it directly in business logic.
 from __future__ import annotations
 
 import enum
+import secrets
 from datetime import UTC, date, datetime
 
 from sqlalchemy import JSON, BigInteger, Column, Date, DateTime, ForeignKey, Index, String, Table, Text
@@ -107,6 +108,9 @@ class Platform(Base):
     # the command itself; it only renders the template and hands the
     # string back to the operator.
     launch_command: Mapped[str | None] = mapped_column(String(512), default=None)
+    # Several library folders: where this system's new files go (None: the
+    # default folder; services/library_folders.target_for).
+    library_folder_id: Mapped[int | None] = mapped_column(default=None)
 
     games: Mapped[list[Game]] = relationship(back_populates="platform", cascade="all, delete-orphan")
 
@@ -148,6 +152,9 @@ class Game(Base):
     genres: Mapped[list] = mapped_column(JSON, default=list)
     rating: Mapped[float | None] = mapped_column(default=None)
 
+    # Several library folders: where this game's new files go (None: its
+    # system's folder; services/library_folders.target_for).
+    library_folder_id: Mapped[int | None] = mapped_column(default=None)
     monitored: Mapped[bool] = mapped_column(default=True)
     status: Mapped[GameStatus] = mapped_column(_value_enum(GameStatus), default=GameStatus.WANTED)
     field_locks: Mapped[list] = mapped_column(JSON, default=list)
@@ -620,3 +627,70 @@ class CouchLink(Base):
     )
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
     expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+
+
+class LibraryFolder(Base):
+    """A folder that holds ROMs (Radarr's root folders). Folder 1 is the
+    install's own library folder: its path is None and follows
+    ARCADARR_LIBRARY_DIR (or the folder the setup wizard saved), as it
+    always has."""
+
+    __tablename__ = "library_folders"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(128))
+    path: Mapped[str | None] = mapped_column(String(1024), default=None)
+    read_only: Mapped[bool] = mapped_column(default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+    # How many ROMs the last scan found here; an empty folder that had some
+    # is an unmounted share, so it counts as offline.
+    last_scan_items: Mapped[int | None] = mapped_column(default=None)
+    # The admin said an empty folder really is empty (cleared on purpose), so
+    # it's online. Cleared again when a scan finds files there.
+    empty_confirmed: Mapped[bool | None] = mapped_column(default=None)
+
+
+def new_session_version() -> int:
+    """A new person's first session number: random, never 1 and under 2**31.
+
+    SQLite gives a removed person's id to the next person added, so a
+    number that always started at 1 let the removed person's cookie open the
+    new person's account. 1 is kept for user 1 made from the password of
+    before roles (migration 4), whose old cookies rely on it."""
+    return secrets.randbelow(2**30) + 2
+
+
+class User(Base):
+    """A person who signs in (DESIGN-RULES A8). ``admin`` can do everything;
+    ``user`` browses read-only. ``session_version`` goes up on a password
+    reset or role change, which ends that person's sessions everywhere.
+    ``password_hash`` is empty after ``arcadarr reset-auth`` until a new
+    password is set from the sign-in page."""
+
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    username: Mapped[str] = mapped_column(String(64))
+    username_key: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(255), default="")
+    role: Mapped[str] = mapped_column(String(16), default="user")
+    session_version: Mapped[int] = mapped_column(default=new_session_version)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
+    # The language the pages come in for this person (languages.CODES);
+    # None follows the browser.
+    language: Mapped[str | None] = mapped_column(String(16), default=None)
+
+
+class AuditEvent(Base):
+    """Recent changes: who added a user, changed a role, reset a password,
+    and so on. Never holds a secret. (Not the Library Audit.)"""
+
+    __tablename__ = "audit_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
+    actor: Mapped[str] = mapped_column(String(128))
+    action: Mapped[str] = mapped_column(String(64))
+    target: Mapped[str | None] = mapped_column(String(255), default=None)
+    detail: Mapped[str | None] = mapped_column(Text, default=None)

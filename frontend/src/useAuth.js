@@ -66,3 +66,13 @@ export function safeNext(next) {
   if (next.startsWith('//') || next.includes('\\')) return '/';
   return next;
 }
+
+// Admin unless a signed-in person's role says otherwise: the API key,
+// sign-in off and "no sign-in on this network" count as an admin.
+export function isAdmin(status) {
+  return !status?.user || status.user.role === 'admin';
+}
+
+export function useIsAdmin() {
+  return isAdmin(useAuthStatus());
+}

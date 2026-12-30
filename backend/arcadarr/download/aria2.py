@@ -24,6 +24,7 @@ from typing import Any
 import httpx
 
 from .. import runtime_config
+from ..words import tr
 from .base import DownloadJob
 from .qbittorrent import _info_hash_from_magnet, fetch_torrent
 from .torrentfile import torrent_info_hash
@@ -96,13 +97,13 @@ class Aria2Client:
     def test_connection(self) -> tuple[bool, str]:
         try:
             info = self._call("aria2.getVersion") or {}
-            return True, f"Connected to aria2 {info.get('version', '?')}."
+            return True, tr("Connected to aria2 {value}.", value=info.get("version", "?"))
         except httpx.HTTPError as e:
             if "Unauthorized" in str(e):
-                return False, "aria2 refused the RPC secret."
-            return False, f"Error: {e!s}"
+                return False, tr("aria2 refused the RPC secret.")
+            return False, tr("Error: {e}", e=e)
         except Exception as e:  # pragma: no cover
-            return False, f"Unexpected error: {e!s}"
+            return False, tr("Unexpected error: {e}", e=e)
 
     def _options(self) -> dict:
         return {"dir": self.directory} if self.directory else {}

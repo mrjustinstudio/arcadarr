@@ -5,6 +5,7 @@
 //
 // With a screenshot (``shot``) that takes the drawing's place. It's shown
 // whole, in its own shape, under the title, so it can't pass for the box.
+import { t } from '../i18n.js';
 
 const HANDHELD = new Set([
   'gb', 'gbc', 'gba', 'nds', '3ds', 'psp', 'vita', 'gg', 'lynx', 'ngp', 'ngpc', 'ws', 'wsc', 'gameandwatch', 'switch',
@@ -128,7 +129,7 @@ export default function CoverPlaceholder({ title, system, platformSlug, shot, on
         )}
       </span>
       {shot && (
-        <img className="cover-blank__shot" src={shot} alt="Screenshot" loading="lazy" onError={onShotError} />
+        <img className="cover-blank__shot" src={shot} alt={t('Screenshot')} loading="lazy" onError={onShotError} />
       )}
     </div>
   );

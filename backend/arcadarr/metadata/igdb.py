@@ -22,6 +22,7 @@ from typing import Any
 import httpx
 
 from .. import runtime_config
+from ..words import tr
 from .base import GameCandidate
 
 log = logging.getLogger(__name__)
@@ -130,6 +131,11 @@ class IGDBProvider:
     # ---------- auth ----------
 
     def _token(self, *, force_refresh: bool = False) -> str:
+        if runtime_config.overriding_active():
+            # A Test with typed credentials: the saved token says nothing
+            # about them, and a token from unsaved ones mustn't be kept.
+            token, _ = self._mint_token()
+            return token
         if not force_refresh:
             cached = runtime_config.get_with_fallback(TOKEN_KEY)
             expires = runtime_config.get_with_fallback(TOKEN_EXP_KEY)
@@ -246,13 +252,13 @@ class IGDBProvider:
     def test_connection(self) -> tuple[bool, str]:
         try:
             self._post("/games", "fields name; limit 1;")
-            return True, "Connected to IGDB."
+            return True, tr("Connected to IGDB.")
         except httpx.HTTPStatusError as e:
-            return False, f"HTTP {e.response.status_code} from IGDB."
+            return False, tr("HTTP {status_code} from IGDB.", status_code=e.response.status_code)
         except httpx.HTTPError as e:
-            return False, f"Network error: {e!s}"
+            return False, tr("Network error: {e}", e=e)
         except Exception as e:  # pragma: no cover
-            return False, f"Unexpected error: {e!s}"
+            return False, tr("Unexpected error: {e}", e=e)
 
     # ---------- mapping ----------
 

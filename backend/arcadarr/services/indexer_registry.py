@@ -22,6 +22,7 @@ from ..indexers.cardigann import (
     load_definitions,
 )
 from ..indexers.prowlarr import ProwlarrIndexer, Release
+from ..words import tr
 
 
 @dataclass
@@ -68,7 +69,7 @@ def list_status() -> list[IndexerStatus]:
             kind="prowlarr",
             configured=pw is not None,
             base_url=getattr(pw, "base_url", None),
-            detail=None if pw is not None else "URL + API key not set.",
+            detail=None if pw is not None else tr("URL + API key not set."),
         )
     )
 

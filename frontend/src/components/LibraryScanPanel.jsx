@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { getJSON, postJSON } from '../api.js';
+import { t, tp } from '../i18n.js';
 
 // "Scan my library": records the ROMs already in the library folder where
 // they are (nothing is moved, copied or renamed) and creates their games.
@@ -61,14 +62,15 @@ export default function LibraryScanPanel() {
 
   return (
     <div className="surface rounded-lg p-4 max-w-3xl mb-4">
-      <h2 className="font-display text-lg">Scan my library</h2>
+      <h2 className="font-display text-lg">{t('Scan my library')}</h2>
       <p className="font-mono text-xs mb-3 [overflow-wrap:anywhere]" style={dim}>
-        Adds the ROMs already in {st.scan_root || 'the library folder'} where they are: nothing is
-        moved, copied or renamed. Files are checked against the No-Intro / Redump lists, then
-        matched by name. Leave every system unticked to scan them all.
+        {t(
+          'Adds the ROMs already in {folder} where they are: nothing is moved, copied or renamed. Files are checked against the No-Intro / Redump lists, then matched by name. Leave every system unticked to scan them all.',
+          { folder: st.scan_root || t('the library folder') },
+        )}
       </p>
       {st.problem && (
-        <div className="text-sm mb-3" style={{ color: '#ef4444' }}>{st.problem}</div>
+        <div className="text-sm mb-3" style={{ color: 'var(--color-bad)' }}>{st.problem}</div>
       )}
       <div className="flex flex-wrap gap-2 mb-3">
         {(st.available || []).map((a) => (
@@ -86,12 +88,12 @@ export default function LibraryScanPanel() {
       </div>
       {st.unrecognised?.length > 0 && (
         <p className="font-mono text-[10px] mb-3" style={dim}>
-          Not scanned (no matching system): {st.unrecognised.join(', ')}
+          {t('Not scanned (no matching system): {list}', { list: st.unrecognised.join(', ') })}
         </p>
       )}
       <label className="flex items-center gap-2 text-sm mb-3">
         <input type="checkbox" checked={monitor} disabled={st.running} onChange={(e) => setMonitor(e.target.checked)} />
-        Monitor the games it adds (they can then be searched and upgraded)
+        {t('Monitor the games it adds (they can then be searched and upgraded)')}
       </label>
       <div className="flex items-center gap-2">
         {st.running ? (
@@ -100,7 +102,7 @@ export default function LibraryScanPanel() {
             disabled={st.stopping}
             className="px-3 py-2 rounded-sm text-xs font-mono uppercase tracking-wider disabled:opacity-50 surface-2"
           >
-            {st.stopping ? 'Stopping…' : 'Stop'}
+            {st.stopping ? t('Stopping…') : t('Stop')}
           </button>
         ) : (
           <button
@@ -109,20 +111,29 @@ export default function LibraryScanPanel() {
             className="px-3 py-2 rounded-sm text-xs font-mono uppercase tracking-wider disabled:opacity-50"
             style={{ background: 'var(--color-accent)', color: 'var(--color-bg)' }}
           >
-            {picked.size ? `Scan ${picked.size} system${picked.size === 1 ? '' : 's'}` : 'Scan all'}
+            {picked.size ? tp(picked.size, 'Scan {n} system', 'Scan {n} systems') : t('Scan all')}
           </button>
         )}
         {(st.running || done) && (
           <span className="font-mono text-xs" style={dim}>
-            {st.running ? `Scanning ${st.system || '…'}: ` : 'Last scan: '}
-            {st.added} added ({st.verified} verified, {st.by_name} by list name, {st.by_file_name} by file
-            name), {st.already_known} already known, {st.games_created} new games
-            {st.errors ? `, ${st.errors} errors` : ''}
+            {st.running ? t('Scanning {system}: ', { system: st.system || '…' }) : t('Last scan: ')}
+            {t(
+              '{added} added ({verified} verified, {by_name} by list name, {by_file_name} by file name), {already_known} already known, {games_created} new games',
+              {
+                added: st.added,
+                verified: st.verified,
+                by_name: st.by_name,
+                by_file_name: st.by_file_name,
+                already_known: st.already_known,
+                games_created: st.games_created,
+              },
+            )}
+            {st.errors ? t(', {errors} errors', { errors: st.errors }) : ''}
           </span>
         )}
       </div>
       {error && (
-        <div className="text-sm mt-2" style={{ color: '#ef4444' }}>{String(error.message ?? error)}</div>
+        <div className="text-sm mt-2" style={{ color: 'var(--color-bad)' }}>{String(error.message ?? error)}</div>
       )}
     </div>
   );

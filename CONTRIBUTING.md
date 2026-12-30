@@ -12,7 +12,8 @@ cd backend
 python -m venv .venv && source .venv/bin/activate
 pip install -e '.[dev]'
 arcadarr                  # serves on :6502
-pytest                    # full suite (~1,100 tests; add -n auto with pytest-xdist for speed)
+pytest                    # full suite (~1,800 tests)
+python ../scripts/split_tests.py  # the same tests as 6 processes at once, about 6x faster
 ruff check arcadarr       # lint
 ruff format arcadarr      # format
 
@@ -25,6 +26,13 @@ npm run lint              # ESLint
 npm run build             # writes to backend/arcadarr/static
 npm run e2e               # Playwright e2e (boots backend itself)
 ```
+
+The deeper checks (secret scan, Semgrep, image scan, route guards, API fuzzer,
+ZAP, browser journeys with axe, Lighthouse) run in
+`.github/workflows/quality.yml` against a throwaway copy; CodeQL and the package
+audits run in `.github/workflows/security.yml`. The browser tools
+live in `quality/`, apart from the app; `backend/tests/test_quality_workflow.py`
+keeps every tool pinned.
 
 ## Pre-commit hook (optional, recommended)
 

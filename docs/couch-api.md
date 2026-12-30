@@ -31,7 +31,7 @@ Keys that work:
 `GET /api/system/health` needs no key and answers, among other things:
 
 ```json
-{"status": "ok", "app": "arcadarr", "couch": true, "server_name": "Arcadarr", "version": "0.0.1", ...}
+{"status": "ok", "app": "arcadarr", "couch": true, "server_name": "Arcadarr", "version": "0.0.1", "database": "ok", ...}
 ```
 
 A TV scanning the network looks for `"app": "arcadarr"` with `"couch": true`
@@ -108,6 +108,10 @@ nothing, as with Settings > Security.
   the quotes to compare with a `sha1` field. `If-None-Match` gets a `304`.
 - The server allows about 60 requests a minute per address. Cover images
   don't count.
+- When the server runs under a URL base (e.g. `/arcadarr`, Settings >
+  General), every path here is under it (`/arcadarr/api/couch/...`), and
+  the `cover` and `screenshot` paths in responses already include it. Join
+  them to the server's scheme and host, not to its base URL.
 
 ## Systems and games
 

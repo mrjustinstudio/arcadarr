@@ -20,6 +20,7 @@ from typing import Any
 import httpx
 
 from .. import runtime_config
+from ..words import tr
 from .base import DownloadJob
 from .qbittorrent import DownloadRefused, _info_hash_from_magnet, fetch_torrent
 from .torrentfile import torrent_info_hash
@@ -94,14 +95,14 @@ class FloodClient:
         try:
             status = self._request("GET", "/api/client/connection-test") or {}
             if status.get("isConnected") is False:
-                return False, "Signed in to Flood, but Flood can't reach its torrent client."
-            return True, "Connected to Flood."
+                return False, tr("Signed in to Flood, but Flood can't reach its torrent client.")
+            return True, tr("Connected to Flood.")
         except httpx.HTTPStatusError as e:
-            return False, f"HTTP {e.response.status_code} from Flood."
+            return False, tr("HTTP {status_code} from Flood.", status_code=e.response.status_code)
         except httpx.HTTPError as e:
-            return False, str(e) if "Flood" in str(e) else f"Network error: {e!s}"
+            return False, str(e) if "Flood" in str(e) else tr("Network error: {e}", e=e)
         except Exception as e:  # pragma: no cover
-            return False, f"Unexpected error: {e!s}"
+            return False, tr("Unexpected error: {e}", e=e)
 
     def _options(self) -> dict:
         opts: dict[str, Any] = {"tags": [TAG], "start": True}

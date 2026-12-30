@@ -11,6 +11,7 @@ from typing import Any
 import httpx
 
 from .. import runtime_config
+from ..words import tr
 from .base import PROBLEM_EVENTS, event_title, render_default_text, test_send
 
 KEY_KEY = "notifications.prowl.api_key"
@@ -53,7 +54,7 @@ class ProwlChannel:
             res = h.post(API, data=form)
             res.raise_for_status()
         if 'code="200"' not in res.text:
-            raise httpx.HTTPError(f"Prowl refused the message: {res.text[:200]}")
+            raise httpx.HTTPError(tr("Prowl refused the message: {value}", value=res.text[:200]))
         return True
 
     def test(self) -> tuple[bool, str]:

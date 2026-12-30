@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from ..db import SessionLocal
 from ..models import QualityProfile
+from ..words import tr
 from .schemas import QualityProfileCreate, QualityProfileOut, QualityProfilePatch
 
 router = APIRouter(prefix="/api/quality", tags=["quality"])
@@ -43,7 +44,7 @@ def list_profiles(s: Session = Depends(_session)) -> list[QualityProfileOut]:
 def get_profile(profile_id: int, s: Session = Depends(_session)) -> QualityProfileOut:
     row = s.get(QualityProfile, profile_id)
     if row is None:
-        raise HTTPException(status_code=404, detail="Profile not found")
+        raise HTTPException(status_code=404, detail=tr("Profile not found"))
     return QualityProfileOut.model_validate(row)
 
 
@@ -51,7 +52,7 @@ def get_profile(profile_id: int, s: Session = Depends(_session)) -> QualityProfi
 def create_profile(payload: QualityProfileCreate, s: Session = Depends(_session)) -> QualityProfileOut:
     # Reject duplicate names up front for a friendlier 400 than IntegrityError.
     if s.scalar(select(QualityProfile).where(QualityProfile.name == payload.name)) is not None:
-        raise HTTPException(status_code=409, detail="Profile name already in use")
+        raise HTTPException(status_code=409, detail=tr("Profile name already in use"))
 
     row = QualityProfile(**payload.model_dump())
     s.add(row)
@@ -70,7 +71,7 @@ def patch_profile(
 ) -> QualityProfileOut:
     row = s.get(QualityProfile, profile_id)
     if row is None:
-        raise HTTPException(status_code=404, detail="Profile not found")
+        raise HTTPException(status_code=404, detail=tr("Profile not found"))
 
     data = payload.model_dump(exclude_unset=True)
     if "name" in data and data["name"] != row.name:
@@ -80,7 +81,7 @@ def patch_profile(
             .where(QualityProfile.id != profile_id)
         )
         if clash is not None:
-            raise HTTPException(status_code=409, detail="Profile name already in use")
+            raise HTTPException(status_code=409, detail=tr("Profile name already in use"))
 
     for key, value in data.items():
         setattr(row, key, value)
@@ -95,13 +96,15 @@ def patch_profile(
 def delete_profile(profile_id: int, s: Session = Depends(_session)) -> None:
     row = s.get(QualityProfile, profile_id)
     if row is None:
-        raise HTTPException(status_code=404, detail="Profile not found")
+        raise HTTPException(status_code=404, detail=tr("Profile not found"))
     if row.is_default:
         remaining = s.scalar(select(QualityProfile).where(QualityProfile.id != profile_id).limit(1))
         if remaining is not None:
             raise HTTPException(
                 status_code=400,
-                detail="Cannot delete the default profile while others exist. Promote another profile first.",
+                detail=tr(
+                    "Cannot delete the default profile while others exist. Promote another profile first."
+                ),
             )
     s.delete(row)
     s.commit()
@@ -133,14 +136,17 @@ class ApplyPresetIn(BaseModel):
 
 @presets_router.get("", response_model=list[PresetSummary])
 def list_presets() -> list[PresetSummary]:
-    return [PresetSummary(id=p["id"], name=p["name"], summary=p["summary"]) for p in quality_presets.PRESETS]
+    return [
+        PresetSummary(id=p["id"], name=tr(p["name"]), summary=tr(p["summary"]))
+        for p in quality_presets.PRESETS
+    ]
 
 
 @presets_router.post("/apply", response_model=QualityProfileOut, status_code=201)
 def apply_preset(payload: ApplyPresetIn, s: Session = Depends(_session)) -> QualityProfileOut:
     preset = quality_presets.find(payload.preset_id)
     if preset is None:
-        raise HTTPException(status_code=404, detail="Unknown preset.")
+        raise HTTPException(status_code=404, detail=tr("Unknown preset."))
     profile_data = preset["profile"]
     row = s.scalar(select(QualityProfile).where(QualityProfile.name == profile_data["name"]))
     if row is None:

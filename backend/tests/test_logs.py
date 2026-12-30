@@ -16,10 +16,10 @@ from arcadarr.services.logbuffer import BufferHandler, redact
         ("GET http://prowlarr:9696/1/download?apikey=abc123def&link=x", "abc123def"),
         ("api_key=SECRETVALUE", "SECRETVALUE"),
         ('{"api_key": "k-123456"}', "k-123456"),
-        ("X-Api-Key: 0123456789abcdef", "0123456789abcdef"),
+        ("X-Api-Key: madeupkeyforthetest", "madeupkeyforthetest"),
         ("password=hunter2 user=bob", "hunter2"),
         ("Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload", "eyJhbGciOiJIUzI1NiJ9.payload"),
-        ("tracker https://t.example/announce/0123456789abcdef0123", "0123456789abcdef0123"),
+        ("tracker https://t.example/announce/madeuppasskeyforthetest", "madeuppasskeyforthetest"),
         ("cookie mam_id=abcDEF123", "abcDEF123"),
     ],
 )
@@ -80,14 +80,14 @@ def test_buffer_drops_oldest_at_capacity_and_redacts():
 def test_buffer_keeps_exception_text():
     h = BufferHandler()
     try:
-        raise ValueError("bad token=abcdef123456")
+        raise ValueError("bad token=madeuptoken")
     except ValueError:
         import sys
 
         h.emit(_record(logging.ERROR, "import failed", exc_info=sys.exc_info()))
     row = h.query()[0]
     assert "ValueError" in row["exception"]
-    assert "abcdef123456" not in row["exception"]
+    assert "madeuptoken" not in row["exception"]
 
 
 @pytest.fixture

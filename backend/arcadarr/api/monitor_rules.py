@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db import SessionLocal
 from ..models import MonitorRule
+from ..words import tr
+from .schemas import refuse_null
 
 router = APIRouter(prefix="/api/monitor-rules", tags=["monitor-rules"])
 
@@ -22,24 +24,26 @@ def _session():
 
 class RuleIn(BaseModel):
     name: str = Field(min_length=1, max_length=64)
-    kind: str
+    kind: str = Field(max_length=32)
     value: str = Field(min_length=1, max_length=255)
-    platform_slug: str | None = None
+    platform_slug: str | None = Field(default=None, max_length=64)
     enabled: bool = True
 
 
 class RulePatch(BaseModel):
-    name: str | None = None
-    kind: str | None = None
-    value: str | None = None
-    platform_slug: str | None = None
+    name: str | None = Field(default=None, max_length=64)
+    kind: str | None = Field(default=None, max_length=32)
+    value: str | None = Field(default=None, max_length=255)
+    platform_slug: str | None = Field(default=None, max_length=64)
     enabled: bool | None = None
+
+    _not_null = field_validator("name", "kind", "value", "enabled")(refuse_null)
 
 
 class RuleOut(BaseModel):
     id: int
     name: str
-    kind: str
+    kind: str = Field(max_length=32)
     value: str
     platform_slug: str | None = None
     enabled: bool
@@ -47,7 +51,7 @@ class RuleOut(BaseModel):
 
 def _validate(kind: str | None) -> None:
     if kind is not None and kind not in KINDS:
-        raise HTTPException(status_code=400, detail=f"kind must be one of {sorted(KINDS)}")
+        raise HTTPException(status_code=400, detail=tr("kind must be one of {value}", value=sorted(KINDS)))
 
 
 @router.get("", response_model=list[RuleOut])
@@ -60,7 +64,7 @@ def list_rules(s: Session = Depends(_session)) -> list[RuleOut]:
 def create_rule(payload: RuleIn, s: Session = Depends(_session)) -> RuleOut:
     _validate(payload.kind)
     if s.scalar(select(MonitorRule).where(MonitorRule.name == payload.name)):
-        raise HTTPException(status_code=409, detail="Rule with that name exists.")
+        raise HTTPException(status_code=409, detail=tr("Rule with that name exists."))
     row = MonitorRule(**payload.model_dump())
     s.add(row)
     s.commit()
@@ -72,7 +76,7 @@ def create_rule(payload: RuleIn, s: Session = Depends(_session)) -> RuleOut:
 def patch_rule(rule_id: int, payload: RulePatch, s: Session = Depends(_session)) -> RuleOut:
     row = s.get(MonitorRule, rule_id)
     if row is None:
-        raise HTTPException(status_code=404, detail="Not found")
+        raise HTTPException(status_code=404, detail=tr("Not found"))
     data = payload.model_dump(exclude_unset=True)
     if "kind" in data:
         _validate(data["kind"])
@@ -87,7 +91,7 @@ def patch_rule(rule_id: int, payload: RulePatch, s: Session = Depends(_session))
 def delete_rule(rule_id: int, s: Session = Depends(_session)) -> None:
     row = s.get(MonitorRule, rule_id)
     if row is None:
-        raise HTTPException(status_code=404, detail="Not found")
+        raise HTTPException(status_code=404, detail=tr("Not found"))
     s.delete(row)
     s.commit()
 

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ..services import federation as svc
 
@@ -11,7 +11,7 @@ router = APIRouter(prefix="/api/federation", tags=["federation"])
 
 
 class RegistryUrlIn(BaseModel):
-    url: str
+    url: str = Field(max_length=2048)
 
 
 @router.get("/registry-url")

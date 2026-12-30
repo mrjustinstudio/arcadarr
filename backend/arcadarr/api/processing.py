@@ -19,6 +19,7 @@ from ..models import CompanionFile, Edition, Game, Platform
 from ..organize import archives, compression
 from ..organize.patching import PatchError, apply_patch_file, detect_format
 from ..services import launch as launch_service
+from ..words import tr
 
 router = APIRouter(tags=["processing"])
 
@@ -64,28 +65,28 @@ def apply_patch(
 ) -> ApplyPatchOut:
     edition = s.get(Edition, edition_id)
     if edition is None:
-        raise HTTPException(status_code=404, detail="Edition not found")
+        raise HTTPException(status_code=404, detail=tr("Edition not found"))
 
     companion = s.get(CompanionFile, payload.companion_id)
     if companion is None:
-        raise HTTPException(status_code=404, detail="Companion file not found")
+        raise HTTPException(status_code=404, detail=tr("Companion file not found"))
     if companion.kind != "patch":
         raise HTTPException(
             status_code=400,
-            detail="Companion file is not a patch (kind != 'patch').",
+            detail=tr("Companion file is not a patch (kind != 'patch')."),
         )
     if companion.game_id != edition.game_id:
         raise HTTPException(
             status_code=400,
-            detail="Patch belongs to a different game than this edition.",
+            detail=tr("Patch belongs to a different game than this edition."),
         )
 
     source = Path(edition.file_path)
     patch_path = Path(companion.file_path)
     if not source.exists():
-        raise HTTPException(status_code=410, detail="Source ROM missing on disk.")
+        raise HTTPException(status_code=410, detail=tr("Source ROM missing on disk."))
     if not patch_path.exists():
-        raise HTTPException(status_code=410, detail="Patch file missing on disk.")
+        raise HTTPException(status_code=410, detail=tr("Patch file missing on disk."))
 
     try:
         fmt = detect_format(patch_path.read_bytes())
@@ -133,20 +134,22 @@ def get_launch_command(
     copy / pipe / wire into a desktop launcher of their choosing."""
     edition = s.get(Edition, edition_id)
     if edition is None:
-        raise HTTPException(status_code=404, detail="Edition not found")
+        raise HTTPException(status_code=404, detail=tr("Edition not found"))
     game = s.get(Game, edition.game_id)
     if game is None:
-        raise HTTPException(status_code=404, detail="Edition's game is missing")
+        raise HTTPException(status_code=404, detail=tr("Edition's game is missing"))
     platform = s.get(Platform, game.platform_id)
     if platform is None:
-        raise HTTPException(status_code=404, detail="Edition's platform is missing")
+        raise HTTPException(status_code=404, detail=tr("Edition's platform is missing"))
     if not platform.launch_command:
         raise HTTPException(
             status_code=400,
             detail=(
-                "No launch command configured for this platform. Set one in "
-                "Settings → Platforms (or Platforms → edit) using tokens like "
-                "{file}, {title}, {platform_folder}."
+                tr(
+                    "No launch command configured for this platform. Set one in "
+                    "Settings → Platforms (or Platforms → edit) using tokens like "
+                    "{file}, {title}, {platform_folder}."
+                )
             ),
         )
 

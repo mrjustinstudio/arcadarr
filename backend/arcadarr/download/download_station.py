@@ -22,6 +22,7 @@ from typing import Any
 import httpx
 
 from .. import runtime_config
+from ..words import tr
 from .base import DownloadJob
 
 URL_KEY = "download_clients.download_station.url"
@@ -143,15 +144,15 @@ class DownloadStationClient:
         try:
             self._login()
             tasks = self._api("list").get("total", 0)
-            return True, f"Connected to Download Station ({tasks} tasks)."
+            return True, tr("Connected to Download Station ({tasks} tasks).", tasks=tasks)
         except DownloadStationError as e:
             return False, str(e)
         except httpx.HTTPStatusError as e:
-            return False, f"HTTP {e.response.status_code} from the Synology."
+            return False, tr("HTTP {status_code} from the Synology.", status_code=e.response.status_code)
         except httpx.HTTPError as e:
-            return False, f"Network error: {e!s}"
+            return False, tr("Network error: {e}", e=e)
         except Exception as e:  # pragma: no cover
-            return False, f"Unexpected error: {e!s}"
+            return False, tr("Unexpected error: {e}", e=e)
 
     def _ids(self) -> set[str]:
         return {t.get("id") for t in self._api("list").get("tasks", []) or [] if t.get("id")}

@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException
 
+from .. import runtime_config
 from ..integrations import retroachievements as ra
+from ..words import tr
+from .settings import TestValues, test_overrides
 
 router = APIRouter(prefix="/api/retroachievements", tags=["retroachievements"])
 
@@ -17,10 +20,11 @@ def status() -> dict:
 
 
 @router.post("/test")
-def test() -> dict:
-    """Validate the operator's API key + username pair without
-    fetching anything heavy."""
-    result = ra.username_validate()
+def test(payload: TestValues | None = None) -> dict:
+    """Validate the API key + username pair in the body (the form, saved or
+    not) without fetching anything heavy."""
+    with runtime_config.overriding(test_overrides(payload)):
+        result = ra.username_validate()
     return {
         "ok": result.ok,
         "detail": result.detail,
@@ -33,11 +37,11 @@ def get_game(ra_game_id: int) -> dict:
     if not ra.is_configured():
         raise HTTPException(
             status_code=400,
-            detail="Configure RetroAchievements in Settings → Integrations.",
+            detail=tr("Configure RetroAchievements in Settings → Integrations."),
         )
     summary = ra.game_summary(ra_game_id)
     if summary is None:
-        raise HTTPException(status_code=502, detail="RetroAchievements upstream error.")
+        raise HTTPException(status_code=502, detail=tr("RetroAchievements upstream error."))
     return {
         "game_id": summary.game_id,
         "title": summary.title,

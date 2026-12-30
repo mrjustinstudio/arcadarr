@@ -1,19 +1,21 @@
+import { CircleCheck, CircleX } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useFetch } from '../useFetch.js';
 import { getJSON, postJSON, putJSON, patchJSON } from '../api.js';
+import { N, t, tp } from '../i18n.js';
 
 const STEPS = [
-  'Welcome',
-  'Device profile',
-  'Library root',
-  'Dat files',
-  'Metadata',
-  'Indexers',
-  'Download client',
-  'Platforms',
-  'Quality',
-  'Done',
+  N('Welcome'),
+  N('Device profile'),
+  N('Library root'),
+  N('Dat files'),
+  N('Metadata'),
+  N('Indexers'),
+  N('Download client'),
+  N('Platforms'),
+  N('Quality'),
+  N('Done'),
 ];
 
 export default function Wizard() {
@@ -38,6 +40,9 @@ export default function Wizard() {
     setLibraryRoot(libraryDir.path);
   }
 
+  const metadataCount = (providers ?? []).filter(p => p.configured).length;
+  const indexerCount = (indexers ?? []).filter(i => i.configured).length;
+
   function next() { setStep((s) => Math.min(s + 1, STEPS.length - 1)); }
   function back() { setStep((s) => Math.max(s - 1, 0)); }
 
@@ -51,7 +56,7 @@ export default function Wizard() {
 
   return (
     <div className="max-w-3xl mx-auto">
-      <h1 className="font-display text-2xl tracking-wider mb-2">Setup wizard</h1>
+      <h1 className="font-display text-2xl tracking-wider mb-2">{t('Setup wizard')}</h1>
 
       <div className="flex items-center gap-2 mb-6 overflow-x-auto">
         {STEPS.map((label, i) => (
@@ -65,7 +70,7 @@ export default function Wizard() {
               border: '1px solid var(--color-line)',
             }}
           >
-            {i + 1}. {label}
+            {i + 1}. {t(label)}
           </button>
         ))}
       </div>
@@ -73,20 +78,21 @@ export default function Wizard() {
       <div className="surface rounded-lg p-6">
         {step === 0 && (
           <Section
-            title="Welcome to Arcadarr"
-            blurb="A few quick questions to set up your library. You can revisit any of these later in Settings."
+            title={t('Welcome to Arcadarr')}
+            blurb={t('A few quick questions to set up your library. You can revisit any of these later in Settings.')}
           >
             <p className="text-sm" style={{ color: 'var(--color-ink-dim)' }}>
-              Click <strong>Next</strong> to begin. Most steps offer a Skip button — the
-              wizard is here to help, not nag.
+              {t('Click {next} to begin. Most steps offer a Skip button — the wizard is here to help, not nag.', {
+                next: <strong>{t('Next')}</strong>,
+              })}
             </p>
           </Section>
         )}
 
         {step === 1 && (
           <Section
-            title="Device profile"
-            blurb="Pick a folder layout that matches the device you'll consume the library on. This sets `library.template` for ROM organization."
+            title={t('Device profile')}
+            blurb={t("Pick a folder layout that matches the device you'll consume the library on. This sets `library.template` for ROM organization.")}
           >
             <div className="grid gap-2">
               {(presets ?? []).map((p) => (
@@ -119,19 +125,22 @@ export default function Wizard() {
 
         {step === 2 && (
           <Section
-            title="Library root"
-            blurb="Where Arcadarr should organize ROMs. Hardlinks land here; the source torrent stays where your download client put it."
+            title={t('Library root')}
+            blurb={t('Where Arcadarr should organize ROMs. Hardlinks land here; the source torrent stays where your download client put it.')}
           >
             {libraryDir?.source === 'env' ? (
               <p className="text-sm" style={{ color: 'var(--color-ink)' }}>
-                Set by <code>ARCADARR_LIBRARY_DIR</code>: <code>{libraryDir.path}</code>
+                {t('Set by {setting}: {path}', {
+                  setting: <code>ARCADARR_LIBRARY_DIR</code>,
+                  path: <code>{libraryDir.path}</code>,
+                })}
               </p>
             ) : (
               <input
                 value={libraryRoot}
                 onChange={(e) => setLibraryRoot(e.target.value)}
                 placeholder="/library"
-                aria-label="Library folder"
+                aria-label={t('Library folder')}
                 className="block w-full px-3 py-2 text-sm rounded-sm surface-2 outline-hidden"
                 style={{ color: 'var(--color-ink)' }}
               />
@@ -142,12 +151,12 @@ export default function Wizard() {
 
         {step === 3 && (
           <Section
-            title="Verification dat files"
-            blurb="Drop No-Intro and Redump .dat files into $ARCADARR_DATA_DIR/dats/. Sub-folders named no-intro / redump explicitly classify the source."
+            title={t('Verification dat files')}
+            blurb={t('Drop No-Intro and Redump .dat files into $ARCADARR_DATA_DIR/dats/. Sub-folders named no-intro / redump explicitly classify the source.')}
           >
-            <Stat label="Loaded dat files" value={(dats ?? []).length} />
+            <Stat label={t('Loaded dat files')} value={(dats ?? []).length} />
             <Stat
-              label="Total entries"
+              label={t('Total entries')}
               value={(dats ?? []).reduce((s, d) => s + (d.entry_count ?? 0), 0).toLocaleString()}
             />
             <button
@@ -157,7 +166,7 @@ export default function Wizard() {
               }}
               className="mt-3 px-3 py-1.5 rounded-sm text-xs font-mono uppercase tracking-wider surface-2"
             >
-              Refresh
+              {t('Refresh')}
             </button>
           </Section>
         )}
@@ -180,8 +189,8 @@ export default function Wizard() {
 
         {step === 8 && (
           <Section
-            title="Quality profiles"
-            blurb="The Default profile applies to any platform without a more specific profile. Tune region preferences and verified-only in Settings → Quality."
+            title={t('Quality profiles')}
+            blurb={t('The Default profile applies to any platform without a more specific profile. Tune region preferences and verified-only in Settings → Quality.')}
           >
             <ul className="rounded-sm surface-2 divide-y divider">
               {(profiles ?? []).map((p) => (
@@ -199,16 +208,16 @@ export default function Wizard() {
 
         {step === 9 && (
           <Section
-            title="All set"
-            blurb="The wizard is complete. You can revisit any step from Settings → Setup Wizard."
+            title={t('All set')}
+            blurb={t('The wizard is complete. You can revisit any step from Settings → Setup Wizard.')}
           >
             <ul className="text-sm space-y-1">
-              <li>• <strong>Profile:</strong> {profileId}</li>
-              <li>• <strong>Library root:</strong> {libraryRoot}</li>
-              <li>• <strong>Dat files loaded:</strong> {(dats ?? []).length}</li>
-              <li>• <strong>Metadata:</strong> {(providers ?? []).filter(p => p.configured).length} configured</li>
-              <li>• <strong>Indexers:</strong> {(indexers ?? []).filter(i => i.configured).length} configured</li>
-              <li>• <strong>Download client:</strong> {(clients ?? []).find(c => c.active)?.name ?? 'none'}</li>
+              <li>• <strong>{t('Profile:')}</strong> {profileId}</li>
+              <li>• <strong>{t('Library root:')}</strong> {libraryRoot}</li>
+              <li>• <strong>{t('Dat files loaded:')}</strong> {(dats ?? []).length}</li>
+              <li>• <strong>{t('Metadata:')}</strong> {tp(metadataCount, '{n} configured', '{n} configured')}</li>
+              <li>• <strong>{t('Indexers:')}</strong> {tp(indexerCount, '{n} configured', '{n} configured')}</li>
+              <li>• <strong>{t('Download client:')}</strong> {(clients ?? []).find(c => c.active)?.name ?? t('none')}</li>
             </ul>
           </Section>
         )}
@@ -219,7 +228,7 @@ export default function Wizard() {
             disabled={step === 0}
             className="px-3 py-1.5 rounded-sm text-xs font-mono uppercase tracking-wider surface-2 disabled:opacity-50"
           >
-            Back
+            {t('Back')}
           </button>
           {step < STEPS.length - 1 ? (
             <button
@@ -227,7 +236,7 @@ export default function Wizard() {
               className="px-3 py-1.5 rounded-sm text-xs font-mono uppercase tracking-wider"
               style={{ background: 'var(--color-accent)', color: 'var(--color-bg)' }}
             >
-              Next
+              {t('Next')}
             </button>
           ) : (
             <button
@@ -235,7 +244,7 @@ export default function Wizard() {
               className="px-3 py-1.5 rounded-sm text-xs font-mono uppercase tracking-wider"
               style={{ background: 'var(--color-accent)', color: 'var(--color-bg)' }}
             >
-              Finish
+              {t('Finish')}
             </button>
           )}
         </div>
@@ -265,15 +274,14 @@ function LibraryCheck({ status }) {
   let text;
   let ok = false;
   if (status.source === 'none') {
-    text = 'No library folder yet. Type the folder above; it must already exist. '
-      + 'In Docker, mount your ROM folder at /library.';
+    text = t('No library folder yet. Type the folder above; it must already exist. In Docker, mount your ROM folder at /library.');
   } else if (!status.exists) {
-    text = `${status.path} doesn't exist. Create it, or mount your ROM folder there.`;
+    text = t("{path} doesn't exist. Create it, or mount your ROM folder there.", { path: status.path });
   } else if (!status.writable) {
-    text = `Arcadarr can't write to ${status.path}. Check the folder's permissions (PUID/PGID in Docker).`;
+    text = t("Arcadarr can't write to {path}. Check the folder's permissions (PUID/PGID in Docker).", { path: status.path });
   } else {
     ok = true;
-    text = `${status.path} is ready: imported ROMs are filed here.`;
+    text = t('{path} is ready: imported ROMs are filed here.', { path: status.path });
   }
   return (
     <p role="status" className="font-mono text-[10px] mt-2"
@@ -316,8 +324,8 @@ function ResultBadge({ result }) {
   if (!result) return null;
   return (
     <span className="font-mono text-[10px] uppercase tracking-wider"
-          style={{ color: result.ok ? '#22c55e' : '#ef4444' }}>
-      {result.ok ? '✓ ' : '✗ '}{result.detail || (result.ok ? 'OK' : 'Failed')}
+          style={{ color: result.ok ? 'var(--color-ok)' : 'var(--color-bad)' }}>
+      {result.ok ? <CircleCheck size={12} className="inline mr-1" aria-label={t('Passed:')} role="img" /> : <CircleX size={12} className="inline mr-1" aria-label={t('Failed:')} role="img" />}{result.detail || (result.ok ? t('OK') : t('Failed'))}
     </span>
   );
 }
@@ -343,35 +351,35 @@ const METADATA_PROVIDERS = [
   {
     provider: 'igdb',
     label: 'IGDB',
-    blurb: 'Primary source. Free key at api.igdb.com (Twitch).',
+    blurb: N('Primary source. Free key at api.igdb.com (Twitch).'),
     fields: [
-      { key: 'metadata.igdb.client_id',     label: 'Client ID',     secret: false },
-      { key: 'metadata.igdb.client_secret', label: 'Client secret', secret: true },
+      { key: 'metadata.igdb.client_id',     label: N('Client ID'),     secret: false },
+      { key: 'metadata.igdb.client_secret', label: N('Client secret'), secret: true },
     ],
   },
   {
     provider: 'thegamesdb',
     label: 'TheGamesDB',
-    blurb: 'Strong retro coverage, community-maintained. Free key at thegamesdb.net.',
+    blurb: N('Strong retro coverage, community-maintained. Free key at thegamesdb.net.'),
     fields: [
-      { key: 'metadata.thegamesdb.api_key', label: 'API key', secret: true },
+      { key: 'metadata.thegamesdb.api_key', label: N('API key'), secret: true },
     ],
   },
   {
     provider: 'mobygames',
     label: 'MobyGames',
-    blurb: 'Deepest pre-NES + obscure-platform coverage. Free tier at mobygames.com/info/api.',
+    blurb: N('Deepest pre-NES + obscure-platform coverage. Free tier at mobygames.com/info/api.'),
     fields: [
-      { key: 'metadata.mobygames.api_key', label: 'API key', secret: true },
+      { key: 'metadata.mobygames.api_key', label: N('API key'), secret: true },
     ],
   },
   {
     provider: 'screenscraper',
     label: 'ScreenScraper',
-    blurb: 'Best for arcade / MAME. Developer creds required, optional user creds raise rate limits.',
+    blurb: N('Best for arcade / MAME. Developer creds required, optional user creds raise rate limits.'),
     fields: [
-      { key: 'metadata.screenscraper.dev_id',       label: 'Developer ID',       secret: false },
-      { key: 'metadata.screenscraper.dev_password', label: 'Developer password', secret: true },
+      { key: 'metadata.screenscraper.dev_id',       label: N('Developer ID'),       secret: false },
+      { key: 'metadata.screenscraper.dev_password', label: N('Developer password'), secret: true },
     ],
   },
 ];
@@ -396,9 +404,9 @@ function MetadataStep({ providers, refetchProviders }) {
   }
 
   async function test(provider) {
-    setResults((r) => ({ ...r, [provider]: { ok: null, detail: 'Testing…' } }));
+    setResults((r) => ({ ...r, [provider]: { ok: null, detail: t('Testing…') } }));
     try {
-      const r = await postJSON(`/api/metadata/test/${provider}`);
+      const r = await postJSON(`/api/metadata/test/${provider}`, { values: form });
       setResults((s) => ({ ...s, [provider]: r }));
     } catch (e) {
       setResults((s) => ({ ...s, [provider]: { ok: false, detail: String(e) } }));
@@ -407,8 +415,8 @@ function MetadataStep({ providers, refetchProviders }) {
 
   return (
     <Section
-      title="Metadata providers"
-      blurb="At least one is recommended. The library functions without any (titles only), but cover art and rich descriptions need a key."
+      title={t('Metadata providers')}
+      blurb={t('At least one is recommended. The library functions without any (titles only), but cover art and rich descriptions need a key.')}
     >
       <div className="space-y-3">
         {METADATA_PROVIDERS.map((p) => {
@@ -419,17 +427,17 @@ function MetadataStep({ providers, refetchProviders }) {
                 <div className="font-display text-sm">
                   {p.label}{' '}
                   <span className="font-mono text-[10px]"
-                        style={{ color: configured ? '#22c55e' : 'var(--color-ink-dim)' }}>
-                    {configured ? 'Configured' : 'Not set'}
+                        style={{ color: configured ? 'var(--color-ok)' : 'var(--color-ink-dim)' }}>
+                    {configured ? t('Configured') : t('Not set')}
                   </span>
                 </div>
                 <ResultBadge result={results[p.provider]} />
               </div>
               <p className="font-mono text-[10px] mb-2"
-                 style={{ color: 'var(--color-ink-dim)' }}>{p.blurb}</p>
+                 style={{ color: 'var(--color-ink-dim)' }}>{t(p.blurb)}</p>
               {p.fields.map((f) => (
                 <Field
-                  key={f.key} label={f.label} secret={f.secret}
+                  key={f.key} label={t(f.label)} secret={f.secret}
                   value={form[f.key]}
                   onChange={(v) => setForm({ ...form, [f.key]: v })}
                 />
@@ -438,7 +446,7 @@ function MetadataStep({ providers, refetchProviders }) {
                 onClick={() => test(p.provider)}
                 className="px-3 py-1 rounded-sm text-[10px] font-mono uppercase tracking-wider surface mt-1"
               >
-                Test
+                {t('Test')}
               </button>
             </div>
           );
@@ -450,7 +458,7 @@ function MetadataStep({ providers, refetchProviders }) {
             className="px-3 py-1.5 rounded-sm text-xs font-mono uppercase tracking-wider"
             style={{ background: 'var(--color-accent)', color: 'var(--color-bg)' }}
           >
-            {saving ? 'Saving…' : 'Save metadata keys'}
+            {saving ? t('Saving…') : t('Save metadata keys')}
           </button>
         </div>
       </div>
@@ -483,9 +491,9 @@ function IndexersStep({ indexers, refetchIndexers }) {
   }
 
   async function test() {
-    setResult({ ok: null, detail: 'Testing…' });
+    setResult({ ok: null, detail: t('Testing…') });
     try {
-      const r = await postJSON('/api/indexers/test/prowlarr');
+      const r = await postJSON('/api/indexers/test/prowlarr', { values: form });
       setResult(r);
     } catch (e) {
       setResult({ ok: false, detail: String(e) });
@@ -494,27 +502,27 @@ function IndexersStep({ indexers, refetchIndexers }) {
 
   return (
     <Section
-      title="Indexers"
-      blurb="Prowlarr is the primary indexer source — same as Sonarr/Radarr. Cardigann YAML files in $ARCADARR_DATA_DIR/indexers/ extend the registry."
+      title={t('Indexers')}
+      blurb={t('Prowlarr is the primary indexer source — same as Sonarr/Radarr. Cardigann YAML files in $ARCADARR_DATA_DIR/indexers/ extend the registry.')}
     >
       <div className="rounded-sm surface-2 p-3">
         <div className="flex items-center justify-between mb-2">
           <div className="font-display text-sm">
             Prowlarr{' '}
             <span className="font-mono text-[10px]"
-                  style={{ color: configured ? '#22c55e' : 'var(--color-ink-dim)' }}>
-              {configured ? 'Configured' : 'Not set'}
+                  style={{ color: configured ? 'var(--color-ok)' : 'var(--color-ink-dim)' }}>
+              {configured ? t('Configured') : t('Not set')}
             </span>
           </div>
           <ResultBadge result={result} />
         </div>
         <Field
-          label="URL" placeholder="http://prowlarr.local:9696"
+          label={t('URL')} placeholder="http://prowlarr.local:9696"
           value={form['indexers.prowlarr.url']}
           onChange={(v) => setForm({ ...form, 'indexers.prowlarr.url': v })}
         />
         <Field
-          label="API key" secret
+          label={t('API key')} secret
           value={form['indexers.prowlarr.api_key']}
           onChange={(v) => setForm({ ...form, 'indexers.prowlarr.api_key': v })}
         />
@@ -523,7 +531,7 @@ function IndexersStep({ indexers, refetchIndexers }) {
             onClick={test}
             className="px-3 py-1 rounded-sm text-[10px] font-mono uppercase tracking-wider surface"
           >
-            Test
+            {t('Test')}
           </button>
           <button
             onClick={save}
@@ -531,7 +539,7 @@ function IndexersStep({ indexers, refetchIndexers }) {
             className="px-3 py-1 rounded-sm text-[10px] font-mono uppercase tracking-wider"
             style={{ background: 'var(--color-accent)', color: 'var(--color-bg)' }}
           >
-            {saving ? 'Saving…' : 'Save'}
+            {saving ? t('Saving…') : t('Save')}
           </button>
         </div>
       </div>
@@ -546,36 +554,36 @@ function IndexersStep({ indexers, refetchIndexers }) {
 const DOWNLOAD_CLIENTS = [
   {
     name: 'qbittorrent', label: 'qBittorrent',
-    blurb: 'Most popular torrent client. Default port :8080.',
+    blurb: N('Most popular torrent client. Default port :8080.'),
     fields: [
-      { key: 'download_clients.qbittorrent.url',      label: 'URL',      placeholder: 'http://qbittorrent:8080' },
-      { key: 'download_clients.qbittorrent.username', label: 'Username', placeholder: 'admin' },
-      { key: 'download_clients.qbittorrent.password', label: 'Password', secret: true },
+      { key: 'download_clients.qbittorrent.url',      label: N('URL'),      placeholder: 'http://qbittorrent:8080' },
+      { key: 'download_clients.qbittorrent.username', label: N('Username'), placeholder: 'admin' },
+      { key: 'download_clients.qbittorrent.password', label: N('Password'), secret: true },
     ],
   },
   {
     name: 'deluge', label: 'Deluge',
-    blurb: 'Deluge Web UI. Default port :8112.',
+    blurb: N('Deluge Web UI. Default port :8112.'),
     fields: [
-      { key: 'download_clients.deluge.url',      label: 'URL',      placeholder: 'http://deluge:8112' },
-      { key: 'download_clients.deluge.password', label: 'Password', secret: true },
+      { key: 'download_clients.deluge.url',      label: N('URL'),      placeholder: 'http://deluge:8112' },
+      { key: 'download_clients.deluge.password', label: N('Password'), secret: true },
     ],
   },
   {
     name: 'transmission', label: 'Transmission',
-    blurb: 'Transmission RPC. Default port :9091.',
+    blurb: N('Transmission RPC. Default port :9091.'),
     fields: [
-      { key: 'download_clients.transmission.url',      label: 'URL',      placeholder: 'http://transmission:9091' },
-      { key: 'download_clients.transmission.username', label: 'Username (optional)' },
-      { key: 'download_clients.transmission.password', label: 'Password (optional)', secret: true },
+      { key: 'download_clients.transmission.url',      label: N('URL'),      placeholder: 'http://transmission:9091' },
+      { key: 'download_clients.transmission.username', label: N('Username (optional)') },
+      { key: 'download_clients.transmission.password', label: N('Password (optional)'), secret: true },
     ],
   },
   {
     name: 'sabnzbd', label: 'SABnzbd',
-    blurb: 'Usenet (NZB) downloader. Default port :8080.',
+    blurb: N('Usenet (NZB) downloader. Default port :8080.'),
     fields: [
-      { key: 'download_clients.sabnzbd.url',     label: 'URL',     placeholder: 'http://sabnzbd:8080' },
-      { key: 'download_clients.sabnzbd.api_key', label: 'API key', secret: true },
+      { key: 'download_clients.sabnzbd.url',     label: N('URL'),     placeholder: 'http://sabnzbd:8080' },
+      { key: 'download_clients.sabnzbd.api_key', label: N('API key'), secret: true },
     ],
   },
 ];
@@ -607,9 +615,9 @@ function DownloadClientStep({ clients, refetchClients }) {
   }
 
   async function test() {
-    setResult({ ok: null, detail: 'Testing…' });
+    setResult({ ok: null, detail: t('Testing…') });
     try {
-      const r = await postJSON(`/api/download-clients/test/${picked}`);
+      const r = await postJSON(`/api/download-clients/test/${picked}`, { values: form });
       setResult(r);
     } catch (e) {
       setResult({ ok: false, detail: String(e) });
@@ -618,8 +626,8 @@ function DownloadClientStep({ clients, refetchClients }) {
 
   return (
     <Section
-      title="Download client"
-      blurb="Auto-grab routes through whichever client is marked primary. You can change it later in Settings → Download Clients."
+      title={t('Download client')}
+      blurb={t('Auto-grab routes through whichever client is marked primary. You can change it later in Settings → Download Clients.')}
     >
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-3">
         {DOWNLOAD_CLIENTS.map((c) => (
@@ -644,16 +652,16 @@ function DownloadClientStep({ clients, refetchClients }) {
             {target.label}{' '}
             {active?.name === picked && (
               <span className="font-mono text-[10px]"
-                    style={{ color: 'var(--color-accent)' }}>Active</span>
+                    style={{ color: 'var(--color-accent)' }}>{t('Active')}</span>
             )}
           </div>
           <ResultBadge result={result} />
         </div>
         <p className="font-mono text-[10px] mb-2"
-           style={{ color: 'var(--color-ink-dim)' }}>{target.blurb}</p>
+           style={{ color: 'var(--color-ink-dim)' }}>{t(target.blurb)}</p>
         {target.fields.map((f) => (
           <Field
-            key={f.key} label={f.label} secret={f.secret} placeholder={f.placeholder}
+            key={f.key} label={t(f.label)} secret={f.secret} placeholder={f.placeholder}
             value={form[f.key]}
             onChange={(v) => setForm({ ...form, [f.key]: v })}
           />
@@ -663,7 +671,7 @@ function DownloadClientStep({ clients, refetchClients }) {
             onClick={test}
             className="px-3 py-1 rounded-sm text-[10px] font-mono uppercase tracking-wider surface"
           >
-            Test
+            {t('Test')}
           </button>
           <button
             onClick={save}
@@ -671,7 +679,7 @@ function DownloadClientStep({ clients, refetchClients }) {
             className="px-3 py-1 rounded-sm text-[10px] font-mono uppercase tracking-wider"
             style={{ background: 'var(--color-accent)', color: 'var(--color-bg)' }}
           >
-            {saving ? 'Saving…' : `Save & set primary`}
+            {saving ? t('Saving…') : t('Save & set primary')}
           </button>
         </div>
       </div>
@@ -705,34 +713,34 @@ function PlatformsStep() {
   }
 
   const byManufacturer = platforms.reduce((acc, p) => {
-    const k = p.manufacturer || 'Other';
+    const k = p.manufacturer || t('Other');
     (acc[k] ??= []).push(p);
     return acc;
   }, {});
 
   return (
     <Section
-      title="Platforms you own"
-      blurb="Toggle off the consoles you don't have. Auto-grab and discovery only run for monitored platforms — leaving everything on is fine, but unchecking saves on indexer load."
+      title={t('Platforms you own')}
+      blurb={t("Toggle off the consoles you don't have. Auto-grab and discovery only run for monitored platforms — leaving everything on is fine, but unchecking saves on indexer load.")}
     >
       <div className="flex flex-wrap gap-2 mb-3">
         <button
           onClick={() => bulkSet(() => true, true)}
           className="px-3 py-1 rounded-sm text-[10px] font-mono uppercase tracking-wider surface"
         >
-          All
+          {t('All')}
         </button>
         <button
           onClick={() => bulkSet(() => true, false)}
           className="px-3 py-1 rounded-sm text-[10px] font-mono uppercase tracking-wider surface"
         >
-          None
+          {t('None')}
         </button>
         <button
           onClick={() => bulkSet((p) => p.manufacturer === 'Nintendo', true)}
           className="px-3 py-1 rounded-sm text-[10px] font-mono uppercase tracking-wider surface"
         >
-          Nintendo only
+          {t('Nintendo only')}
         </button>
         <button
           onClick={() => bulkSet((p) => ['Nintendo', 'Sega'].includes(p.manufacturer), true)}

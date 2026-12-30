@@ -1,4 +1,7 @@
+import { t } from '../i18n.js';
 import { useFetch } from '../useFetch.js';
+import { useIsAdmin } from '../useAuth.js';
+import { InlinePlaceholder, LoadingShimmer } from '../components/EmptyState.jsx';
 
 function Stat({ label, value, accent }) {
   return (
@@ -25,7 +28,7 @@ function formatBytes(n) {
 
 // Pull simple counts from the metrics endpoint by parsing it.
 function parseMetric(body, name) {
-  const lines = (body ?? '').split('\n').filter((l) => !l.startsWith('#'));
+  const lines = (typeof body === 'string' ? body : '').split('\n').filter((l) => !l.startsWith('#'));
   let total = 0;
   for (const line of lines) {
     if (!line.startsWith(name)) continue;
@@ -36,11 +39,17 @@ function parseMetric(body, name) {
 }
 
 export default function Dashboard() {
-  const { data: games } = useFetch('/api/games?limit=1000');
-  const { data: wanted } = useFetch('/api/wanted');
-  const { data: platforms } = useFetch('/api/platforms');
-  const { data: health } = useFetch('/api/system/health');
-  const { data: metricsBody } = useFetch('/metrics');
+  const { data: games, error: gamesErr } = useFetch('/api/games?limit=1000');
+  const { data: wanted, error: wantedErr } = useFetch('/api/wanted');
+  const { data: platforms, error: platformsErr } = useFetch('/api/platforms');
+  // System health is for admins (DESIGN-RULES, people side).
+  const admin = useIsAdmin();
+  const { data: health, error: healthErr } = useFetch(admin ? '/api/system/health' : null);
+  const { data: metricsBody, error: metricsErr } = useFetch('/metrics');
+  // A number still on its way pulses; one that failed shows a dash.
+  const pending = (err, width = '3rem') =>
+    err ? '—' : <InlinePlaceholder width={width} />;
+  const checking = !health && !healthErr;
 
   const totalGames = games?.length ?? 0;
   const wantedCount = wanted?.length ?? 0;
@@ -50,50 +59,68 @@ export default function Dashboard() {
   const dbOk = health?.checks?.db_write?.ok;
   const diskFree = health?.checks?.disk_space?.free_bytes;
   const lowSpace = health?.checks?.disk_space?.low_space;
+  const lib = health?.checks?.library;
 
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="font-display text-2xl tracking-wider">Dashboard</h1>
+        <h1 className="font-display text-2xl tracking-wider">{t('Dashboard')}</h1>
         <p className="font-mono text-xs mt-1" style={{ color: 'var(--color-ink-dim)' }}>
-          Library snapshot · {new Date().toISOString().slice(0, 10)}
+          {t('Library snapshot · {date}', { date: new Date().toISOString().slice(0, 10) })}
         </p>
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <Stat label="Games" value={totalGames} accent />
-        <Stat label="Wanted" value={wantedCount} />
-        <Stat label="Platforms" value={platformCount} />
-        <Stat label="Library size" value={formatBytes(librarySize)} />
+        {/* Placeholders until each number arrives, never a "0" that isn't true. */}
+        <Stat label={t('Games')} value={games ? totalGames : pending(gamesErr)} accent />
+        <Stat label={t('Wanted')} value={wanted ? wantedCount : pending(wantedErr)} />
+        <Stat label={t('Platforms')} value={platforms ? platformCount : pending(platformsErr)} />
+        <Stat label={t('Library size')} value={metricsBody ? formatBytes(librarySize) : pending(metricsErr, '4rem')} />
       </div>
 
+      {admin && (
       <section className="surface rounded-lg p-4">
         <h2 className="font-mono text-[11px] uppercase tracking-wider mb-3"
             style={{ color: 'var(--color-ink-dim)' }}>
-          System health
+          {t('System health')}
         </h2>
         <div className="grid grid-cols-2 md:grid-cols-3 gap-3 text-sm">
-          <Health label="Status" value={health?.status ?? '—'}
+          <Health label={t('Status')} value={checking ? t('Checking…') : health?.status ?? t('failing')}
                   good={health?.status === 'ok'} />
-          <Health label="DB write" value={dbOk ? 'ok' : 'failing'}
+          <Health label={t('DB write')} value={checking ? t('Checking…') : dbOk ? t('ok') : t('failing')}
                   good={dbOk} />
           <Health
-            label="Disk free"
-            value={diskFree ? formatBytes(diskFree) : '—'}
+            label={t('Disk free')}
+            value={checking ? t('Checking…') : diskFree ? formatBytes(diskFree) : '—'}
             good={!lowSpace}
             warn={lowSpace}
           />
+          {lib?.path && (
+            <Health
+              label={t('Library')}
+              value={lib.ok ? (lib.read_only ? t('read-only') : t('ok')) : t('failing')}
+              good={lib.ok}
+            />
+          )}
         </div>
+        {lib?.path && !lib.ok && (
+          <p className="font-mono text-xs mt-3" role="alert" style={{ color: 'var(--color-bad)' }}>
+            {lib.message}
+          </p>
+        )}
       </section>
+      )}
 
       <section className="surface rounded-lg p-4">
         <h2 className="font-mono text-[11px] uppercase tracking-wider mb-3"
             style={{ color: 'var(--color-ink-dim)' }}>
-          Recently added
+          {t('Recently added')}
         </h2>
-        {totalGames === 0 ? (
+        {!games && !gamesErr ? (
+          <LoadingShimmer count={3} />
+        ) : totalGames === 0 ? (
           <div className="font-mono text-xs" style={{ color: 'var(--color-ink-dim)' }}>
-            Nothing in the library yet. Use the search bar in the topbar to add games.
+            {t('Nothing in the library yet. Use the search bar in the topbar to add games.')}
           </div>
         ) : (
           <ul className="divide-y divider">
@@ -117,7 +144,7 @@ export default function Dashboard() {
 }
 
 function Health({ label, value, good, warn }) {
-  const color = warn ? '#f59e0b' : good ? '#22c55e' : '#ef4444';
+  const color = value === t('Checking…') ? 'var(--color-ink-dim)' : warn ? 'var(--color-warn)' : good ? 'var(--color-ok)' : 'var(--color-bad)';
   return (
     <div className="flex items-center justify-between">
       <span style={{ color: 'var(--color-ink-dim)' }} className="font-mono text-xs">

@@ -24,9 +24,7 @@ def test_create_game_manual(client):
 
 
 def test_create_game_rejects_unknown_platform(client):
-    res = client.post(
-        "/api/games", json={"title": "X", "platform_slug": "doesnotexist"}
-    )
+    res = client.post("/api/games", json={"title": "X", "platform_slug": "doesnotexist"})
     assert res.status_code == 400
 
 
@@ -52,12 +50,8 @@ def test_list_games_filters_by_platform(client):
 
 
 def test_list_games_filters_by_monitored(client):
-    client.post(
-        "/api/games", json={"title": "A", "platform_slug": "nes", "monitored": True}
-    )
-    client.post(
-        "/api/games", json={"title": "B", "platform_slug": "nes", "monitored": False}
-    )
+    client.post("/api/games", json={"title": "A", "platform_slug": "nes", "monitored": True})
+    client.post("/api/games", json={"title": "B", "platform_slug": "nes", "monitored": False})
     monitored = client.get("/api/games?monitored=true").json()
     unmonitored = client.get("/api/games?monitored=false").json()
     assert {g["title"] for g in monitored} == {"A"}
@@ -73,9 +67,7 @@ def test_list_games_searches_title(client):
 
 
 def test_get_game_detail(client):
-    created = client.post(
-        "/api/games", json={"title": "Castlevania", "platform_slug": "nes"}
-    ).json()
+    created = client.post("/api/games", json={"title": "Castlevania", "platform_slug": "nes"}).json()
     res = client.get(f"/api/games/{created['id']}")
     assert res.status_code == 200
     body = res.json()
@@ -90,18 +82,14 @@ def test_get_game_404(client):
 
 
 def test_patch_game_monitored(client):
-    g = client.post(
-        "/api/games", json={"title": "Zelda", "platform_slug": "nes"}
-    ).json()
+    g = client.post("/api/games", json={"title": "Zelda", "platform_slug": "nes"}).json()
     res = client.patch(f"/api/games/{g['id']}", json={"monitored": False})
     assert res.status_code == 200
     assert res.json()["monitored"] is False
 
 
 def test_patch_respects_field_locks(client):
-    g = client.post(
-        "/api/games", json={"title": "Original Title", "platform_slug": "nes"}
-    ).json()
+    g = client.post("/api/games", json={"title": "Original Title", "platform_slug": "nes"}).json()
     client.patch(f"/api/games/{g['id']}", json={"field_locks": ["title"]})
     res = client.patch(f"/api/games/{g['id']}", json={"title": "Locked Title"})
     assert res.status_code == 200
@@ -110,8 +98,33 @@ def test_patch_respects_field_locks(client):
 
 
 def test_delete_game(client):
-    g = client.post(
-        "/api/games", json={"title": "Doomed", "platform_slug": "nes"}
-    ).json()
+    g = client.post("/api/games", json={"title": "Doomed", "platform_slug": "nes"}).json()
     assert client.delete(f"/api/games/{g['id']}").status_code == 204
     assert client.get(f"/api/games/{g['id']}").status_code == 404
+
+
+def test_list_games_sorts_on_the_server(client):
+    from datetime import date
+
+    from arcadarr.db import SessionLocal
+    from arcadarr.models import Game
+
+    dates = {"banjo": date(1998, 6, 29), "Advance Wars": date(2001, 9, 10)}
+    for title, slug in [("banjo", "n64"), ("Advance Wars", "gba"), ("Chrono Trigger", "snes")]:
+        gid = client.post("/api/games", json={"title": title, "platform_slug": slug}).json()["id"]
+        if title in dates:
+            with SessionLocal() as s:
+                s.get(Game, gid).release_date = dates[title]
+                s.commit()
+
+    def titles(sort):
+        return [g["title"] for g in client.get(f"/api/games?sort={sort}").json()]
+
+    assert titles("title") == ["Advance Wars", "banjo", "Chrono Trigger"]  # case-insensitive
+    assert titles("added") == ["Chrono Trigger", "Advance Wars", "banjo"]
+    assert titles("released") == ["Advance Wars", "banjo", "Chrono Trigger"]  # no date last
+    assert titles("system")[0] == "Advance Wars"  # Game Boy Advance before Nintendo 64
+    assert client.get("/api/games?sort=nonsense").status_code == 422
+    # Paging follows the order: page 2 starts where page 1 ended.
+    page2 = client.get("/api/games?sort=added&limit=1&offset=1").json()
+    assert [g["title"] for g in page2] == ["Advance Wars"]

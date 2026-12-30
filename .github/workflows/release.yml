@@ -1,106 +1,432 @@
 name: release
 
+# A version tag (v1.0.0) checks the tag matches the version in the code, runs
+# every test (test.yml), and only then builds the Docker image for amd64 and
+# arm64, publishes it as ghcr.io/<owner>/arcadarr:1.0.0 (image tags have no
+# "v"), and makes the GitHub release with that version's notes from
+# CHANGELOG.md. The Python package, the Helm chart and the Umbrel, CasaOS and
+# Unraid files then go on that release, and the Homebrew formula and the Helm
+# chart index move.
+#
+# Which other image tags move (.github/scripts/image_tags.py), worked out from
+# the GitHub releases there are at the moment they move:
+#   - a pre-release (v1.0.0-beta.1, anything with a hyphen) gets :beta, and
+#     its GitHub release is marked pre-release; :latest, :X.Y and :X stay,
+#     and so do the Homebrew formula and the Helm chart index;
+#   - a full release gets :X.Y, :X, :latest and :beta, and is marked Latest;
+#   - a tag only moves forward: an older fix (0.9.1 after 1.0.0) gets :0.9
+#     but leaves :0, :latest and :beta on the newer release, and the Homebrew
+#     formula too. Running a release again later never takes a tag back from a
+#     newer one, and a tag whose release failed (no GitHub release) doesn't
+#     count.
+# Every moving tag points at the same image as the version tag, by its digest:
+# signed, unless it's a pre-release whose signing failed (its notes say so).
+#
+# Nothing is published unless the tag matches the version in the code, the
+# tagged commit is on main, that version has no image yet, and every test
+# passes on it. It runs only in the public repository and needs nothing but
+# its own GITHUB_TOKEN (plus, if set, PYPI_API_TOKEN and
+# HOMEBREW_TAP_DEPLOY_KEY). After the first release, check the package is
+# public (the package's settings on GitHub).
+#
+# Push one version tag at a time and let its release finish first: GitHub
+# keeps one release running and one waiting, and a third tag pushed meanwhile
+# drops the one that was waiting.
+#
+# Each image carries:
+#   - a build record (SLSA provenance: which commit and workflow built it),
+#     made by BuildKit and attached to the image;
+#   - a parts list (SBOM, SPDX): every package inside the image, found by
+#     Docker's own scanner (docker/buildkit-syft-scanner, pinned by digest),
+#     attached to the image;
+#   - a signature: a build record signed through Sigstore by GitHub
+#     (actions/attest-build-provenance, pinned by commit), kept by GitHub and
+#     pushed beside the image. Anyone can check it with
+#     `gh attestation verify oci://<image>:<tag> --owner <owner>`.
+# The release gets the build record and the parts list as files. If either
+# can't be read, the log says so and the release goes on without that file.
+# A missing signature stops a full release: its version tag is pushed but
+# unsigned, nothing else moves and there's no GitHub release. On a
+# pre-release it's a warning and the release goes on.
+#
+# The images the builders run (QEMU for arm64, BuildKit) are pinned by digest
+# too, like the scanner; Dependabot can't move them, so update them by hand.
+# Helm, Homebrew, jq and gh come with the runner.
+
 on:
   push:
     tags:
       - "v*"
 
+# One release at a time: each one moves its tags after the one before it has
+# finished, so two tags pushed close together can't leave :latest on the
+# older one.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
 
 permissions:
-  contents: write
-  packages: write
-  pages: write
-  id-token: write
+  contents: read
+
+# bash with pipefail, so a failing command in a pipe fails its step.
+defaults:
+  run:
+    shell: bash
 
 jobs:
-  # ---------- Gates: nothing is built or published until both pass ----------
-  version:
-    runs-on: ubuntu-latest
+  # ---------- The tag matches the version in the code ----------
+  check:
+    name: Tag matches the version
+    # Only the public repository releases; a tag anywhere else does nothing.
+    if: github.repository == 'mrjustinstudio/arcadarr'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      # To see whether this version has an image already.
+      packages: read
+    outputs:
+      image: ${{ steps.name.outputs.image }}
+      version: ${{ steps.name.outputs.version }}
+      final: ${{ steps.name.outputs.final }}
     steps:
-      - uses: actions/checkout@v7
-      - name: Tag matches the version in arcadarr/__init__.py
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: The tagged commit is on main
         run: |
-          want="${GITHUB_REF_NAME#v}"
-          have=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' backend/arcadarr/__init__.py)
-          if [ "$want" != "$have" ]; then
-            echo "::error::Tag ${GITHUB_REF_NAME} but backend/arcadarr/__init__.py says ${have}. Bump the version first."
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "${GITHUB_SHA}" FETCH_HEAD
+      - name: Tag and version agree
+        run: |
+          version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' backend/arcadarr/__init__.py)
+          echo "Tag ${GITHUB_REF_NAME}, version ${version}"
+          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
+            echo "::error::The tag says ${GITHUB_REF_NAME} but backend/arcadarr/__init__.py says ${version}. Change one so they match."
+            exit 1
+          fi
+      - name: Image name, version, and whether it's a full release
+        id: name
+        # Image names must be lower case; owners can have capitals.
+        # 1.2.3 is a full release; 1.2.3-rc.1 (anything with a hyphen) is a
+        # pre-release, so it doesn't move :latest.
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if ! python3 .github/scripts/image_tags.py "$version" > /dev/null; then
+            echo "::error::${GITHUB_REF_NAME} isn't a version the release can read: use v1.2.3 or v1.2.3-beta.1."
+            exit 1
+          fi
+          case "$version" in *-*) final=false ;; *) final=true ;; esac
+          echo "Version ${version}, full release: ${final}"
+          {
+            echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/arcadarr"
+            echo "version=${version}"
+            echo "final=${final}"
+          } >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: This version has no image yet
+        # A version's image never changes: running every job again would build
+        # a new one under the same tag. Running only the failed jobs again
+        # skips this check and keeps the images already built.
+        env:
+          IMAGE: ${{ steps.name.outputs.image }}
+          VERSION: ${{ steps.name.outputs.version }}
+        run: |
+          if docker buildx imagetools inspect "${IMAGE}:${VERSION}" > /dev/null 2>&1; then
+            echo "::error::${IMAGE}:${VERSION} is published already, and a version's image never changes, so make a new version."
             exit 1
           fi
 
-  tests:
-    # The whole CI suite (backend, Postgres, frontend, e2e, classic-builder
-    # Docker build), run against the tagged commit.
+  # ---------- The same checks as every push, on the tagged commit ----------
+  test:
+    name: Tests
+    needs: check
+    # Its newest-runner job skips itself on a tag: a release builds on the
+    # pinned runner, which every other test job uses too.
     uses: ./.github/workflows/test.yml
 
   # ---------- Docker (per-arch) ----------
   docker:
-    needs: [version, tests]
-    runs-on: ubuntu-latest
+    name: Image (${{ matrix.arch }})
+    needs: [check, test]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
     strategy:
       matrix:
-        platform: [linux/amd64, linux/arm64]
+        include:
+          - platform: linux/amd64
+            arch: amd64
+          - platform: linux/arm64
+            arch: arm64
     steps:
-      - uses: actions/checkout@v7
-      - uses: docker/setup-qemu-action@v4
-      - uses: docker/setup-buildx-action@v4
-      - uses: docker/login-action@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          image: tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v7
+      # Each architecture is pushed under its own tag, then joined below, so
+      # nothing goes through the account's artifact storage.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: ${{ matrix.platform }}
           push: true
-          tags: |
-            ghcr.io/${{ github.repository }}:${{ github.ref_name }}-${{ matrix.platform == 'linux/amd64' && 'amd64' || 'arm64' }}
+          # The build record, attached to the image.
+          provenance: mode=max
+          # The parts list, attached to the image. The scanner is pinned to one
+          # exact image (1.13.0) so a changed scanner can't slip in unnoticed;
+          # Dependabot can't move it, so update it by hand now and then.
+          sbom: generator=docker/buildkit-syft-scanner:1.13.0@sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430
+          tags: ${{ needs.check.outputs.image }}:${{ needs.check.outputs.version }}-${{ matrix.arch }}
+          labels: |
+            org.opencontainers.image.title=Arcadarr
+            org.opencontainers.image.description=ROM library manager for retro games
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.url=https://arcadarr.app
+            org.opencontainers.image.documentation=https://wiki.mrjustin.studio/arcadarr
+            org.opencontainers.image.version=${{ needs.check.outputs.version }}
+            org.opencontainers.image.licenses=GPL-3.0-or-later
 
-  # ---------- Multi-arch manifest fan-in ----------
+  # ---------- One image for both, signed ----------
   manifest:
-    needs: docker
-    runs-on: ubuntu-latest
+    name: One image for both, signed
+    needs: [check, docker]
+    runs-on: ubuntu-24.04
+    permissions:
+      # contents: read also lists the GitHub releases, for which tags move.
+      contents: read
+      packages: write
+      # The signature: a GitHub sign-in token for Sigstore, and the right to
+      # keep the signed record.
+      id-token: write
+      attestations: write
+    outputs:
+      digest: ${{ steps.manifest.outputs.digest }}
+      signed: ${{ steps.signed.outputs.signed }}
+      tags: ${{ steps.move.outputs.tags }}
     steps:
-      - uses: docker/login-action@v4
+      # For .github/scripts/image_tags.py.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # A tag with a hyphen (v1.0.0-rc1) is a pre-release: it gets its own
-      # image tags but never :latest. Every other tag is a full release and
-      # moves :latest. The GitHub release follows the same rule below.
-      - name: Create multi-arch manifest
+      - name: Join amd64 and arm64
+        id: manifest
+        env:
+          IMAGE: ${{ needs.check.outputs.image }}
+          VERSION: ${{ needs.check.outputs.version }}
         run: |
-          image="ghcr.io/${{ github.repository }}"
-          latest=()
-          case "${GITHUB_REF_NAME}" in
-            *-*) echo "Pre-release ${GITHUB_REF_NAME}: :latest stays where it is." ;;
-            *)   latest=(--tag "${image}:latest") ;;
-          esac
-          docker buildx imagetools create \
-            --tag "${image}:${GITHUB_REF_NAME}" \
-            --tag "${image}:${GITHUB_REF_NAME#v}" \
-            "${latest[@]}" \
-            "${image}:${GITHUB_REF_NAME}-amd64" \
-            "${image}:${GITHUB_REF_NAME}-arm64"
+          # The version tag only; the others move after the signature, below.
+          docker buildx imagetools create --tag "${IMAGE}:${VERSION}" \
+            "${IMAGE}:${VERSION}-amd64" \
+            "${IMAGE}:${VERSION}-arm64"
+          digest=$(docker buildx imagetools inspect "${IMAGE}:${VERSION}" --format '{{ json .Manifest }}' | jq -r .digest)
+          case "$digest" in sha256:*) ;; *) echo "::error::Couldn't read the image's digest."; exit 1 ;; esac
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+      - name: Show it
+        env:
+          IMAGE: ${{ needs.check.outputs.image }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: docker buildx imagetools inspect "${IMAGE}:${VERSION}"
+      - name: Sign the image
+        id: sign
+        # A pre-release goes on without it (a warning below); a full release stops.
+        continue-on-error: ${{ needs.check.outputs.final != 'true' }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ needs.check.outputs.image }}
+          subject-digest: ${{ steps.manifest.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+      - name: Whether it's signed
+        id: signed
+        if: always() && steps.manifest.outcome == 'success'
+        env:
+          OUTCOME: ${{ steps.sign.outcome }}
+          FINAL: ${{ needs.check.outputs.final }}
+        run: |
+          if [ "$OUTCOME" = "success" ]; then
+            echo "Signed."
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          elif [ "$FINAL" = "true" ]; then
+            echo "::error::The image couldn't be signed, so this full release stops here: no GitHub release, and :latest, :beta and the other tags aren't moved. Its version tag is pushed, unsigned. If the fault has passed, run only the failed jobs again; if the workflow needs a fix, make a new version, since a run again uses the tagged commit's workflow."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::The image couldn't be signed. This pre-release goes on without a signature."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Move the other tags
+        id: move
+        # Worked out now, from the GitHub releases there are (drafts left out)
+        # and this one, so a run done again later can't take a tag back from
+        # a newer release. Each tag points at this image by its digest, and is
+        # checked after.
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE: ${{ needs.check.outputs.image }}
+          VERSION: ${{ needs.check.outputs.version }}
+          DIGEST: ${{ steps.manifest.outputs.digest }}
+        run: |
+          released=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --json tagName --jq '.[].tagName')
+          tags=$(python3 .github/scripts/image_tags.py "$VERSION" $released | tr '\n' ' ')
+          if [ -z "${tags// /}" ]; then
+            echo "::error::Couldn't work out which tags to move."
+            exit 1
+          fi
+          echo "Image tags: ${tags}"
+          echo "tags=${tags}" >> "$GITHUB_OUTPUT"
+          for tag in $tags; do
+            [ "$tag" = "$VERSION" ] && continue
+            docker buildx imagetools create --tag "${IMAGE}:${tag}" "${IMAGE}@${DIGEST}"
+            now=$(docker buildx imagetools inspect "${IMAGE}:${tag}" --format '{{ json .Manifest }}' | jq -r .digest)
+            if [ "$now" != "$DIGEST" ]; then
+              echo "::error:::${tag} is ${now}, not ${DIGEST}."
+              exit 1
+            fi
+            echo ":${tag} -> ${DIGEST}"
+          done
 
-  # ---------- Python sdist + PyPI (optional) ----------
+  # ---------- The GitHub release ----------
+  github-release:
+    name: GitHub release
+    needs: [check, manifest]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: read
+    env:
+      IMAGE: ${{ needs.check.outputs.image }}
+      VERSION: ${{ needs.check.outputs.version }}
+      FINAL: ${{ needs.check.outputs.final }}
+      SIGNED: ${{ needs.manifest.outputs.signed }}
+      TAGS: ${{ needs.manifest.outputs.tags }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: The build record as a file
+        # Never stops the release: a record that can't be read, or that lacks
+        # either kind of computer (amd64, arm64), is left off with a warning,
+        # and the image keeps its own copy.
+        run: |
+          f="arcadarr-${VERSION}-provenance.json"
+          docker buildx imagetools inspect "${IMAGE}:${VERSION}" --format '{{ json .Provenance }}' > "$f" || true
+          if [ "$(jq 'length' "$f" 2>/dev/null || echo 0)" -ge 2 ]; then
+            echo "$f: $(wc -c < "$f") bytes"
+          else
+            echo "::warning::The build record couldn't be read; it won't be attached."
+            rm -f "$f"
+          fi
+      - name: The parts list as files
+        # One real SPDX document per kind of computer, which scanners can read.
+        # Never stops the release, the same way as the build record.
+        run: |
+          all=sbom-all.json
+          docker buildx imagetools inspect "${IMAGE}:${VERSION}" --format '{{ json .SBOM }}' > "$all" || true
+          for arch in amd64 arm64; do
+            f="arcadarr-${VERSION}-${arch}.spdx.json"
+            if jq -e --arg p "linux/${arch}" '.[$p].SPDX | select(.spdxVersion != null)' "$all" > "$f" 2>/dev/null; then
+              echo "$f: $(wc -c < "$f") bytes"
+            else
+              echo "::warning::The ${arch} parts list couldn't be read; it won't be attached."
+              rm -f "$f"
+            fi
+          done
+          rm -f "$all"
+      - name: This version's notes from CHANGELOG.md
+        run: |
+          # The lines under "## [<version>]" up to the next "## [".
+          awk -v v="$VERSION" '
+            index($0, "## [" v "]") == 1 { on = 1; next }
+            on && index($0, "## [") == 1 { exit }
+            on && /^\[[^]]+\]: / { exit }
+            on { print }
+          ' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::warning::CHANGELOG.md has no section for ${VERSION}."
+            echo "See CHANGELOG.md." > notes.md
+          fi
+          printf '\n**Docker image:** `%s:%s` (amd64 and arm64)\n' "$IMAGE" "$VERSION" >> notes.md
+          printf '\n**Image tags:** %s\n' "$(for t in $TAGS; do printf '`%s` ' "$t"; done)" >> notes.md
+          if [ -f "arcadarr-${VERSION}-provenance.json" ]; then
+            printf '\n**Build record:** `arcadarr-%s-provenance.json` below, also attached to the image.\n' "$VERSION" >> notes.md
+          fi
+          if ls arcadarr-"${VERSION}"-*.spdx.json >/dev/null 2>&1; then
+            printf '\n**Parts list (SBOM, SPDX):** `arcadarr-%s-amd64.spdx.json` and `-arm64.spdx.json` below, also attached to the image.\n' "$VERSION" >> notes.md
+          fi
+          if [ "$SIGNED" = "true" ]; then
+            printf '\n**Signed:** check it with `gh attestation verify oci://%s:%s --owner %s`\n' "$IMAGE" "$VERSION" "$GITHUB_REPOSITORY_OWNER" >> notes.md
+          else
+            # Only a pre-release gets here unsigned: a full release stops first.
+            printf '\n**Not signed:** this pre-release image could not be signed, so there is no signature to check.\n' >> notes.md
+          fi
+          cat notes.md
+      - name: Make the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # The newest full release is marked Latest, as :latest is; an older
+          # fix is a full release but not Latest; a pre-release never is.
+          if [ "$FINAL" != "true" ]; then
+            flags=(--prerelease --latest=false)
+          elif [[ " $TAGS " == *" latest "* ]]; then
+            flags=(--latest --prerelease=false)
+          else
+            flags=(--latest=false --prerelease=false)
+          fi
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            # Made by hand already: keep its title and notes, fix only the marks.
+            echo "::notice::The release for ${GITHUB_REF_NAME} already exists; only its marks are set."
+            gh release edit "$GITHUB_REF_NAME" "${flags[@]}"
+          else
+            gh release create "$GITHUB_REF_NAME" --verify-tag \
+              --title "Arcadarr ${VERSION}" --notes-file notes.md "${flags[@]}"
+          fi
+          # --clobber: a rerun replaces the file instead of failing.
+          for f in "arcadarr-${VERSION}-provenance.json" "arcadarr-${VERSION}-amd64.spdx.json" "arcadarr-${VERSION}-arm64.spdx.json"; do
+            if [ -f "$f" ]; then gh release upload "$GITHUB_REF_NAME" --clobber "$f"; fi
+          done
+
+  # ---------- Python package (sdist + wheel), and PyPI if set ----------
   sdist:
-    needs: [version, tests]
-    runs-on: ubuntu-latest
+    name: Python package
+    needs: [check, github-release]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     outputs:
       sha256: ${{ steps.sha.outputs.sha256 }}
       filename: ${{ steps.sha.outputs.filename }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The web app goes inside the Python package (arcadarr/static), so
       # pipx and Homebrew installs serve it too. Build it first.
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "26"
+          node-version: '26.13.1'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - name: Build the web app into backend/arcadarr/static
@@ -109,9 +435,9 @@ jobs:
           npm ci
           npm run build
           test -f ../backend/arcadarr/static/index.html
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.15"
+          python-version: '3.15'
           cache: pip
           cache-dependency-path: backend/pyproject.toml
       - run: pip install hatch
@@ -125,31 +451,22 @@ jobs:
       - name: Compute sha256
         id: sha
         working-directory: backend/dist
+        # Python writes a beta's version its own way (0.12.0-beta.1 is
+        # arcadarr-0.12.0b1.tar.gz), so the file name comes from the build.
         run: |
           file=$(ls *.tar.gz | head -n 1)
           echo "filename=$file" >> "$GITHUB_OUTPUT"
           echo "sha256=$(sha256sum "$file" | awk '{print $1}')" >> "$GITHUB_OUTPUT"
-      - name: Build release notes
-        run: |
-          mkdir -p .release-notes
-          # The sdist job runs before manifest/helm/manifests so the
-          # release body is created here on the first asset upload.
-          # Subsequent jobs append assets without overwriting the body.
-          bash scripts/release-notes.sh > .release-notes/body.md
-      - uses: softprops/action-gh-release@v3
-        with:
-          prerelease: ${{ contains(github.ref_name, '-') }}
-          make_latest: ${{ !contains(github.ref_name, '-') }}
-          files: backend/dist/*
-          body_path: .release-notes/body.md
+      - name: Put them on the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$GITHUB_REF_NAME" --clobber backend/dist/*
       - name: Publish to PyPI
         env:
           PYPI_API_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
         if: env.PYPI_API_TOKEN != ''
-        uses: pypa/gh-action-pypi-publish@release/v1
-        with:
-          packages-dir: backend/dist
-          password: ${{ secrets.PYPI_API_TOKEN }}
+        working-directory: backend
+        run: hatch publish --user __token__ --auth "$PYPI_API_TOKEN" --no-prompt dist/*
 
   # ---------- Homebrew tap sync ----------
   #
@@ -160,10 +477,14 @@ jobs:
   # formula needs because Homebrew installs Python packages without their
   # dependencies. It refuses to publish a formula with a placeholder left.
   homebrew:
-    needs: sdist
-    # A pre-release (hyphenated tag) never moves the formula.
-    if: ${{ !contains(github.ref_name, '-') }}
-    runs-on: macos-latest
+    name: Homebrew formula
+    needs: [check, manifest, sdist]
+    # Only the newest full release moves the formula, as it moves :latest: a
+    # pre-release or an older fix leaves it alone.
+    if: ${{ needs.check.outputs.final == 'true' && contains(needs.manifest.outputs.tags, 'latest') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     env:
       DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
     steps:
@@ -172,24 +493,28 @@ jobs:
         run: |
           echo "::notice::HOMEBREW_TAP_DEPLOY_KEY not set; skipping tap sync."
           exit 0
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: env.DEPLOY_KEY != ''
       - name: Render formula with new url + sha256
         if: env.DEPLOY_KEY != ''
+        env:
+          FILENAME: ${{ needs.sdist.outputs.filename }}
+          SHA: ${{ needs.sdist.outputs.sha256 }}
         run: |
           mkdir -p homebrew-rendered
-          tag="${GITHUB_REF_NAME}"
           owner="${GITHUB_REPOSITORY%%/*}"
           repo="${GITHUB_REPOSITORY##*/}"
-          url="https://github.com/${owner}/${repo}/releases/download/${tag}/${{ needs.sdist.outputs.filename }}"
-          sha="${{ needs.sdist.outputs.sha256 }}"
+          # The download address keeps the git tag's v; the file is the build's.
+          url="https://github.com/${owner}/${repo}/releases/download/${GITHUB_REF_NAME}/${FILENAME}"
           sed -e "s|^  homepage .*$|  homepage \"https://github.com/${owner}/${repo}\"|" \
               -e "s|^  url     .*$|  url     \"${url}\"|" \
-              -e "s|^  sha256  .*$|  sha256  \"${sha}\"|" \
+              -e "s|^  sha256  .*$|  sha256  \"${SHA}\"|" \
               dist/homebrew/arcadarr.rb > homebrew-rendered/arcadarr.rb
       - name: Fill in the Python dependency resources
         if: env.DEPLOY_KEY != ''
+        # The runner's own Homebrew (Linux), not on PATH until asked.
         run: |
+          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
           brew tap-new --no-git local/arcadarr
           tap_dir="$(brew --repository)/Library/Taps/local/homebrew-arcadarr"
           cp homebrew-rendered/arcadarr.rb "$tap_dir/Formula/arcadarr.rb"
@@ -219,93 +544,105 @@ jobs:
           git commit -m "arcadarr ${GITHUB_REF_NAME}" || exit 0
           git push origin HEAD
 
-  # ---------- Helm chart publishing ----------
+  # ---------- Helm chart ----------
   helm:
-    needs: [version, tests]
-    runs-on: ubuntu-latest
+    name: Helm chart
+    needs: [check, github-release]
+    runs-on: ubuntu-24.04
+    permissions:
+      # The chart on the release, and the chart index on the gh-pages branch.
+      contents: write
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      FINAL: ${{ needs.check.outputs.final }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Stamp chart version + appVersion
         run: |
-          tag="${GITHUB_REF_NAME}"
-          version="${tag#v}"
-          sed -i "s/^version:.*/version: ${version}/"      dist/helm/arcadarr/Chart.yaml
-          sed -i "s/^appVersion:.*/appVersion: \"${version}\"/" dist/helm/arcadarr/Chart.yaml
-      - uses: azure/setup-helm@v5
-      - name: Package + index
+          sed -i "s/^version:.*/version: ${VERSION}/"      dist/helm/arcadarr/Chart.yaml
+          sed -i "s/^appVersion:.*/appVersion: \"${VERSION}\"/" dist/helm/arcadarr/Chart.yaml
+      - name: Package
         run: |
+          helm version
           mkdir -p .helm-release
           helm package dist/helm/arcadarr -d .helm-release
-          (
-            cd .helm-release
-            # Pull existing index from gh-pages so we don't drop history.
-            curl -sSLo existing-index.yaml "https://${GITHUB_REPOSITORY%%/*}.github.io/${GITHUB_REPOSITORY##*/}/index.yaml" || true
-            helm repo index . --url "https://${GITHUB_REPOSITORY%%/*}.github.io/${GITHUB_REPOSITORY##*/}" \
-              --merge existing-index.yaml || helm repo index . --url "https://${GITHUB_REPOSITORY%%/*}.github.io/${GITHUB_REPOSITORY##*/}"
-          )
-      # A pre-release (hyphenated tag) never enters the chart index. The job
-      # still runs so the chart lands on the release and verify can follow.
-      - uses: peaceiris/actions-gh-pages@v4
-        if: ${{ !contains(github.ref_name, '-') }}
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: .helm-release
-          publish_branch: gh-pages
-          keep_files: true
-      - uses: softprops/action-gh-release@v3
-        with:
-          prerelease: ${{ contains(github.ref_name, '-') }}
-          make_latest: ${{ !contains(github.ref_name, '-') }}
-          files: .helm-release/*.tgz
+      - name: Put it on the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$GITHUB_REF_NAME" --clobber .helm-release/*.tgz
+      - name: Add it to the chart index
+        # A pre-release never enters the index. The chart and the index live
+        # on the gh-pages branch, which GitHub Pages serves.
+        if: ${{ needs.check.outputs.final == 'true' }}
+        run: |
+          owner="${GITHUB_REPOSITORY%%/*}"
+          repo="${GITHUB_REPOSITORY##*/}"
+          url="https://${owner,,}.github.io/${repo}"
+          git config --global user.name  "arcadarr-bot"
+          git config --global user.email "arcadarr-bot@users.noreply.github.com"
+          if git fetch --depth 1 origin gh-pages; then
+            git worktree add pages FETCH_HEAD
+            git -C pages switch -c gh-pages
+          else
+            git worktree add --orphan -b gh-pages pages
+          fi
+          cp .helm-release/*.tgz pages/
+          if [ -f pages/index.yaml ]; then
+            helm repo index pages --url "$url" --merge pages/index.yaml
+          else
+            helm repo index pages --url "$url"
+          fi
+          git -C pages add -A
+          git -C pages commit -m "Chart ${VERSION}" || exit 0
+          git -C pages push origin gh-pages
 
-  # ---------- Distribution manifests (Umbrel / CasaOS / Unraid) ----------
+  # ---------- Umbrel, CasaOS and Unraid files ----------
   manifests:
-    needs: manifest
-    runs-on: ubuntu-latest
+    name: Umbrel, CasaOS and Unraid files
+    needs: [check, manifest, github-release]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      IMAGE: ${{ needs.check.outputs.image }}
+      VERSION: ${{ needs.check.outputs.version }}
+      DIGEST: ${{ needs.manifest.outputs.digest }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: docker/login-action@v4
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Stamp this release's image into the manifests
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Stamp this release's image into the files
+        # Umbrel pins the image by its digest, the signed one from the
+        # manifest job; CasaOS names the version. Unraid's template keeps
+        # :latest, so it follows updates.
         run: |
-          tag="${GITHUB_REF_NAME}"
-          version="${tag#v}"
-          image="ghcr.io/${GITHUB_REPOSITORY}"
-          # The multi-arch manifest's digest is the sha256 of its raw bytes.
-          digest="sha256:$(docker buildx imagetools inspect "${image}:${tag}" --raw | sha256sum | awk '{print $1}')"
-          sed -i -E "s#image: ghcr.io/[^ ]+/arcadarr:[^ ]+#image: ${image}:${tag}#" dist/casaos/arcadarr.yml
-          sed -i -E "s#image: ghcr.io/[^ ]+/arcadarr:[^ ]+#image: ${image}:${tag}@${digest}#" dist/umbrel/arcadarr/docker-compose.yml
-          sed -i -E "s#^version: .*#version: \"${version}\"#" dist/umbrel/arcadarr/umbrel-app.yml
+          case "$DIGEST" in sha256:*) ;; *) echo "::error::No digest from the manifest job."; exit 1 ;; esac
+          sed -i -E "s#image: ghcr.io/[^ ]+/arcadarr:[^ ]+#image: ${IMAGE}:${VERSION}#" dist/casaos/arcadarr.yml
+          sed -i -E "s#image: ghcr.io/[^ ]+/arcadarr:[^ ]+#image: ${IMAGE}:${VERSION}@${DIGEST}#" dist/umbrel/arcadarr/docker-compose.yml
+          sed -i -E "s#^version: .*#version: \"${VERSION}\"#" dist/umbrel/arcadarr/umbrel-app.yml
           grep -n "image:" dist/casaos/arcadarr.yml dist/umbrel/arcadarr/docker-compose.yml
-      - name: Bundle manifests
+      - name: Bundle and put them on the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          tag="${GITHUB_REF_NAME}"
           mkdir -p .manifest-release
-          tar -czf ".manifest-release/arcadarr-umbrel-${tag}.tar.gz"  -C dist umbrel
-          tar -czf ".manifest-release/arcadarr-casaos-${tag}.tar.gz"  -C dist casaos
-          cp dist/unraid/arcadarr.xml ".manifest-release/arcadarr-unraid-${tag}.xml"
-      - uses: softprops/action-gh-release@v3
-        with:
-          prerelease: ${{ contains(github.ref_name, '-') }}
-          make_latest: ${{ !contains(github.ref_name, '-') }}
-          files: .manifest-release/*
+          tar -czf ".manifest-release/arcadarr-umbrel-${VERSION}.tar.gz"  -C dist umbrel
+          tar -czf ".manifest-release/arcadarr-casaos-${VERSION}.tar.gz"  -C dist casaos
+          cp dist/unraid/arcadarr.xml ".manifest-release/arcadarr-unraid-${VERSION}.xml"
+          gh release upload "$GITHUB_REF_NAME" --clobber .manifest-release/*
 
   # ---------- Anonymous post-release verification ----------
   verify:
-    needs: [manifest, sdist, helm]
-    runs-on: ubuntu-latest
+    name: Everything is reachable
+    needs: [check, sdist, helm, manifests]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Wait for release artefacts to settle
         run: sleep 30
       - name: Run verify-release
         env:
-          # Authenticated mode so the probes can read private artefacts
-          # (GHCR multi-arch manifest, raw.githubusercontent.com for
-          # gh-pages and the homebrew tap, the release API).
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash scripts/verify-release.sh --tag "${GITHUB_REF_NAME}"
 
@@ -319,15 +656,22 @@ jobs:
   # reachability checks can't see (missing entry point, broken
   # console_scripts, helm chart that doesn't render).
   smoke-install:
-    needs: [manifest, sdist, helm]
-    runs-on: ubuntu-latest
+    name: Install and start
+    needs: [check, sdist, helm]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read
+    env:
+      IMAGE: ${{ needs.check.outputs.image }}
+      VERSION: ${{ needs.check.outputs.version }}
+      FILENAME: ${{ needs.sdist.outputs.filename }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Wait for artefacts to settle
         run: sleep 30
 
-      - name: Login to GHCR
-        uses: docker/login-action@v4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -335,25 +679,21 @@ jobs:
 
       - name: Pull + run published Docker image
         run: |
-          set -euo pipefail
-          tag="${GITHUB_REF_NAME}"
-          image="ghcr.io/${{ github.repository }}:${tag}"
-          echo "Pulling ${image}…"
-          docker pull "${image}"
+          echo "Pulling ${IMAGE}:${VERSION}…"
+          docker pull "${IMAGE}:${VERSION}"
 
           # Confirm the entry point boots and the help text lists the
           # subcommands we expect. Run with a tmp data dir so the
           # container doesn't try to write to a missing /data mount.
           docker run --rm \
             -e ARCADARR_DATA_DIR=/tmp/arcadarr-smoke \
-            "${image}" arcadarr --help \
+            "${IMAGE}:${VERSION}" arcadarr --help \
               | tee /dev/stderr \
               | grep -qE "(serve|reset-auth|backup|platforms|migrate-db)"
 
-      - name: Set up Python for sdist install
-        uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.15"
+          python-version: '3.15'
           cache: pip
           cache-dependency-path: backend/pyproject.toml
 
@@ -361,21 +701,14 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          set -euo pipefail
-          tag="${GITHUB_REF_NAME}"
-          version="${tag#v}"
-          asset="arcadarr-${version}.tar.gz"
-
-          # Download the sdist asset using gh (handles private repos
-          # via the bearer token automatically).
-          gh release download "${tag}" \
-            --repo "${{ github.repository }}" \
-            --pattern "${asset}" \
+          gh release download "${GITHUB_REF_NAME}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --pattern "${FILENAME}" \
             --dir /tmp
 
           python -m venv /tmp/smoke-venv
           /tmp/smoke-venv/bin/pip install --upgrade pip wheel
-          /tmp/smoke-venv/bin/pip install "/tmp/${asset}"
+          /tmp/smoke-venv/bin/pip install "/tmp/${FILENAME}"
 
           # Confirm the console_scripts entry point exists and runs.
           /tmp/smoke-venv/bin/arcadarr --help \
@@ -386,32 +719,24 @@ jobs:
           # the API only).
           /tmp/smoke-venv/bin/python -c "import arcadarr, pathlib; p = pathlib.Path(arcadarr.__file__).parent / 'static' / 'index.html'; assert p.is_file(), p"
 
-          # Confirm the package version reflects the tag.
+          # The version Arcadarr shows is the tag's (0.12.0-beta.1); pip
+          # writes a beta its own way (0.12.0b1), so only that's printed.
           /tmp/smoke-venv/bin/python - <<PY
           import importlib.metadata as m
-          v = m.version("arcadarr")
-          print(f"installed version: {v}")
-          assert v == "${version}", f"expected ${version}, got {v}"
+          import arcadarr
+          print(f"installed: {m.version('arcadarr')}, shows {arcadarr.__version__}")
+          assert arcadarr.__version__ == "${VERSION}", arcadarr.__version__
           PY
-
-      - name: Set up Helm
-        uses: azure/setup-helm@v5
-        with:
-          version: "v3.14.4"
 
       - name: Helm chart template render
         run: |
-          set -euo pipefail
-          tag="${GITHUB_REF_NAME}"
-          version="${tag#v}"
-
-          # Add the pages-served chart repo (anonymous works once the
-          # repo is public; while private we point at the in-tree chart
-          # so this step still validates).
-          if helm repo add arcadarr "https://${GITHUB_REPOSITORY_OWNER}.github.io/arcadarr" 2>/dev/null && \
+          helm version
+          # The pages-served chart repo has full releases only; a pre-release
+          # (or a first release before Pages serves it) renders the in-tree chart.
+          if helm repo add arcadarr "https://${GITHUB_REPOSITORY_OWNER,,}.github.io/arcadarr" 2>/dev/null && \
              helm repo update arcadarr 2>/dev/null && \
-             helm template smoke arcadarr/arcadarr --version "${version}" >/dev/null; then
-            echo "✓ Rendered chart from gh-pages repo (version ${version})."
+             helm template smoke arcadarr/arcadarr --version "${VERSION}" >/dev/null; then
+            echo "✓ Rendered chart from gh-pages repo (version ${VERSION})."
           else
             echo "Pages-served chart not reachable yet; rendering in-tree chart."
             helm template smoke dist/helm/arcadarr >/dev/null

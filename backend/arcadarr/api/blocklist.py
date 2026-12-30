@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from ..db import SessionLocal
 from ..models import BlocklistEntry, Game
+from ..words import tr
 
 router = APIRouter(prefix="/api/blocklist", tags=["blocklist"])
 
@@ -55,6 +56,6 @@ def list_blocklist(s: Session = Depends(_session)) -> list[BlocklistItem]:
 def remove_from_blocklist(entry_id: int, s: Session = Depends(_session)) -> None:
     entry = s.get(BlocklistEntry, entry_id)
     if entry is None:
-        raise HTTPException(status_code=404, detail="Not on the blocklist.")
+        raise HTTPException(status_code=404, detail=tr("Not on the blocklist."))
     s.delete(entry)
     s.commit()

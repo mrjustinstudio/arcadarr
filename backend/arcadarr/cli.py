@@ -25,10 +25,21 @@ from .config import settings
 from .db import SessionLocal, init_db
 
 
-def _bootstrap() -> None:
-    """Make sure the DB exists before any subcommand runs queries."""
+def _bootstrap(*, for_restore: bool = False) -> None:
+    """Make sure the DB exists before any subcommand runs queries. A
+    database Arcadarr can't open (from a newer Arcadarr, or an upgrade that
+    couldn't back up or finish) stops the command with the reason, except
+    for ``restore``, which is how to get out of that."""
+    from . import migrations
+
     settings.data_dir.mkdir(parents=True, exist_ok=True)
-    init_db()
+    try:
+        init_db()
+    except migrations.StartupProblem as exc:
+        if for_restore:
+            return
+        print(f"{exc.title}. {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
 
 
 # ---------- backup ----------
@@ -430,6 +441,60 @@ def cmd_decrypt_backup(args) -> int:
     return 0
 
 
+# ---------- restore ----------
+
+
+def cmd_restore(args) -> int:
+    """Replace the database with a backup. Takes a fresh backup of the
+    current one first. Stop Arcadarr before running it, and start it after.
+    An encrypted backup's passphrase comes from --passphrase-env's variable
+    (ARCADARR_BACKUP_PASSPHRASE by default), the passphrase saved in
+    Settings, or a prompt."""
+    import getpass
+    import os
+    from pathlib import Path
+
+    from .services import backup
+
+    src = Path(args.file)
+    if not src.is_file():
+        print(f"No such file: {src}", file=sys.stderr)
+        return 1
+    print(
+        "Restoring replaces everything in Arcadarr (games, settings, keys) with the backup.\n"
+        "A backup contains your keys and passwords: keep backup files private.\n"
+        "Stop Arcadarr first; a fresh backup of the current database is taken before restoring.",
+        file=sys.stderr,
+    )
+    if not args.yes:
+        answer = input(f"Restore {src.name}? Type yes to continue: ")
+        if answer.strip().lower() != "yes":
+            print("Nothing changed.", file=sys.stderr)
+            return 1
+    _bootstrap(for_restore=True)
+    blob = src.read_bytes()
+    passphrase = os.environ.get(args.passphrase_env) or None
+    try:
+        result = backup.restore_bytes(blob, passphrase)
+    except backup.RestoreError as exc:
+        if "Enter its passphrase" in str(exc) or "Wrong passphrase" in str(exc):
+            passphrase = getpass.getpass("Backup passphrase: ")
+            try:
+                result = backup.restore_bytes(blob, passphrase)
+            except backup.RestoreError as exc2:
+                print(f"Not restored: {exc2}", file=sys.stderr)
+                return 1
+        else:
+            print(f"Not restored: {exc}", file=sys.stderr)
+            return 1
+    safety = result.get("safety_backup")
+    print(f"Restored {src.name}.", file=sys.stderr)
+    if safety:
+        print(f"The database from before is saved as {safety} in the backups folder.", file=sys.stderr)
+    print("Start Arcadarr again.", file=sys.stderr)
+    return 0
+
+
 # ---------- dispatcher ----------
 
 
@@ -443,6 +508,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "settings": cmd_settings,
     "migrate-db": cmd_migrate_db,
     "decrypt-backup": cmd_decrypt_backup,
+    "restore": cmd_restore,
 }
 
 
@@ -451,13 +517,27 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="cmd")
 
     sub.add_parser("serve", help="Run the FastAPI server (default).")
-    sub.add_parser("reset-auth", help="Clear all auth-related state.")
+    p_ra = sub.add_parser("reset-auth", help="Let one admin set a new password (others keep theirs).")
+    p_ra.add_argument("--name", help="The admin to reset (default: the first admin).")
 
     sub.add_parser("backup", help="Take a backup right now (skips on non-SQLite).")
 
     p_dec = sub.add_parser("decrypt-backup", help="Decrypt an encrypted backup (.enc) to .db.gz.")
     p_dec.add_argument("file", help="The .db.gz.enc file.")
     p_dec.add_argument("-o", "--output", help="Write here instead of to standard output.")
+
+    p_res = sub.add_parser(
+        "restore",
+        help="Replace the database with a backup (contains your keys, keep private).",
+    )
+    p_res.add_argument("file", help="A backup: .db.gz, .db.gz.enc, or a bare .db.")
+    p_res.add_argument("--yes", "-y", action="store_true", help="Don't ask for confirmation.")
+    p_res.add_argument(
+        "--passphrase-env",
+        default="ARCADARR_BACKUP_PASSPHRASE",
+        metavar="VAR",
+        help="Environment variable holding an encrypted backup's passphrase.",
+    )
 
     p_pl = sub.add_parser("platforms", help="List platforms or toggle enabled.")
     p_pl.add_argument("--enable", metavar="SLUG", help="Enable a platform.")

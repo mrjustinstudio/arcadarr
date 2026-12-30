@@ -13,6 +13,7 @@ from sqlalchemy import select
 
 from ..db import SessionLocal
 from ..models import ApiKey, _utcnow
+from ..words import tr
 
 KEY_BYTES = 20
 
@@ -41,7 +42,7 @@ def create_key(name: str) -> dict:
     """Mint a new key. Returns ``{id, name, key, key_prefix}``. The
     ``key`` field is the only chance to capture the plaintext."""
     if not name or len(name) > 64:
-        raise ValueError("name must be 1-64 chars")
+        raise ValueError(tr("name must be 1-64 chars"))
 
     plaintext = secrets.token_hex(KEY_BYTES)
     prefix = plaintext[:8]
@@ -49,7 +50,7 @@ def create_key(name: str) -> dict:
 
     with SessionLocal() as s:
         if s.scalar(select(ApiKey).where(ApiKey.name == name)) is not None:
-            raise ValueError(f"A key named {name!r} already exists")
+            raise ValueError(tr("A key named {name} already exists", name=repr(name)))
         row = ApiKey(name=name, key_prefix=prefix, key_hash=digest)
         s.add(row)
         s.commit()
@@ -83,9 +84,9 @@ def delete(key_id: int) -> bool:
         return True
 
 
-def authenticate(presented: str | None) -> bool:
-    """Returns True when ``presented`` matches a non-revoked stored
-    key; also stamps ``last_used_at``. Constant-time comparison via
+def authenticate(presented: str | None) -> str | bool:
+    """Returns the key's name (truthy) when ``presented`` matches a
+    non-revoked stored key, else False; also stamps ``last_used_at``. Constant-time comparison via
     SHA-256 hash equality (the digest is hex, length-prefixed)."""
     if not presented or len(presented) < 16:
         return False
@@ -96,4 +97,4 @@ def authenticate(presented: str | None) -> bool:
             return False
         row.last_used_at = _utcnow()
         s.commit()
-        return True
+        return row.name or True

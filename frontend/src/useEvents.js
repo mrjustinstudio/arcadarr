@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { withBase } from './base.js';
 
 // Subscribe to /ws/events with capped exponential backoff (1s → 30s).
 // `onMessage` is called for every event frame (not just events whose
@@ -35,7 +36,7 @@ export function useEvents(onMessage, { events: filterTo, enabled = true } = {}) 
     function connect() {
       if (cancelled) return;
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const url = `${proto}//${window.location.host}/ws/events`;
+      const url = `${proto}//${window.location.host}${withBase('/ws/events')}`;
       try {
         ws = new WebSocket(url);
       } catch {

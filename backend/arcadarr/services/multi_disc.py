@@ -40,6 +40,7 @@ from ..models import (
 )
 from . import game_status
 from .dat_catalog import _slug, normalize, parse_title
+from .lifecycle import busy_work
 
 log = logging.getLogger(__name__)
 
@@ -298,6 +299,7 @@ def recount(s) -> int:
     return len(changes)
 
 
+@busy_work("multi-disc regrouping")
 def refresh() -> dict:
     """Regroup ".m3u" folders, then recount discs. Safe to run any time."""
     with _lock, SessionLocal() as s:

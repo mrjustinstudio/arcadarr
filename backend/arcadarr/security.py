@@ -20,6 +20,8 @@ import time
 from base64 import urlsafe_b64decode, urlsafe_b64encode
 from typing import Any
 
+from .words import tr
+
 PBKDF2_ITERATIONS = 200_000
 PBKDF2_DIGEST = "sha256"
 SALT_BYTES = 16
@@ -141,8 +143,9 @@ def get_or_create_session_secret() -> str:
 # These wrap ``runtime_config`` reads/writes so the rest of the app
 # doesn't need to know which key holds which value. The model is:
 #
-#   - One operator. No multi-user. ``security.password_hash`` either
-#     exists (forms login is possible) or doesn't (login refused).
+#   - People who sign in are the ``users`` table (arcadarr/users.py: Admin
+#     and User). User 1's password is also kept in the old
+#     ``security.password_hash`` setting, so an older build still signs in.
 #   - One API key, lazily minted on first read so external clients
 #     have something to use immediately. Rotatable on demand.
 #   - One master switch ``security.auth_required``. Unset means True:
@@ -155,28 +158,97 @@ def get_or_create_session_secret() -> str:
 #     addresses skip sign-in, like Radarr's "disabled for local addresses".
 
 
-def has_password() -> bool:
+def _ensure_users(session) -> None:
+    """An install whose account is only the old setting (no users row yet,
+    e.g. written by an older build after migration 4): make it user 1."""
     from . import runtime_config
+    from .models import User
+    from .users import ADMIN, FIRST_NAME
 
-    raw = runtime_config.get_with_fallback(PASSWORD_HASH_KEY)
-    return bool(raw)
+    if session.query(User.id).limit(1).first() is not None:
+        return
+    legacy = runtime_config.get_with_fallback(PASSWORD_HASH_KEY)
+    if not isinstance(legacy, str) or not legacy:
+        return
+    # session_version 1 on purpose, as migration 4 does: the cookies from
+    # before roles name no user and are good for user 1 at version 1.
+    session.add(
+        User(
+            id=1,
+            username=FIRST_NAME,
+            username_key=FIRST_NAME,
+            password_hash=legacy,
+            role=ADMIN,
+            session_version=1,
+        )
+    )
+    session.commit()
+
+
+def has_password() -> bool:
+    """An admin who can sign in exists."""
+    from .db import SessionLocal
+    from .users import admin_with_password
+
+    with SessionLocal() as s:
+        _ensure_users(s)
+        return admin_with_password(s)
+
+
+def awaiting_password() -> bool:
+    """Sign-in is required and an admin has no password: the first run, or
+    after ``arcadarr reset-auth``. The sign-in page sets it."""
+    if not is_auth_required():
+        return False
+    from .db import SessionLocal
+    from .users import count_users, needs_password
+
+    with SessionLocal() as s:
+        _ensure_users(s)
+        return count_users(s) == 0 or needs_password(s) is not None
+
+
+def anyone_can_sign_in() -> bool:
+    """Someone has a password (after reset-auth the other people keep
+    theirs and can still sign in while the admin sets a new one)."""
+    from .db import SessionLocal
+    from .models import User
+
+    with SessionLocal() as s:
+        _ensure_users(s)
+        return s.query(User.id).filter(User.password_hash != "").limit(1).first() is not None
 
 
 def set_password(plaintext: str) -> None:
+    """Set user 1's password (the first-run screen, older callers). Makes
+    user 1, "admin", when there's nobody yet."""
     if not plaintext or len(plaintext) < 8:
-        raise ValueError("Password must be at least 8 characters.")
-    from . import runtime_config
+        raise ValueError(tr("Password must be at least 8 characters."))
+    from .db import SessionLocal
+    from .models import User
+    from .users import SYSTEM, UserError, create_first_admin
+    from .users import set_password as _set
 
-    runtime_config.set_value(PASSWORD_HASH_KEY, hash_password(plaintext))
+    with SessionLocal() as s:
+        _ensure_users(s)
+        try:
+            if s.get(User, 1) is None:
+                create_first_admin(s, None, plaintext)
+            else:
+                _set(s, SYSTEM, 1, plaintext, action="password set")
+        except UserError as e:
+            raise ValueError(str(e)) from e
 
 
 def verify_password_setting(plaintext: str) -> bool:
-    from . import runtime_config
+    """Is this user 1's password?"""
+    from .db import SessionLocal
+    from .models import User
 
-    stored = runtime_config.get_with_fallback(PASSWORD_HASH_KEY)
-    if not isinstance(stored, str) or not stored:
-        return False
-    return verify_password(plaintext, stored)
+    with SessionLocal() as s:
+        _ensure_users(s)
+        u = s.get(User, 1)
+        return bool(u and u.password_hash) and verify_password(plaintext, u.password_hash)
 
 
 def get_or_create_api_key() -> str:
@@ -280,35 +352,24 @@ def local_bypass_applies(host: str | None) -> bool:
     return is_local_bypass() and has_password() and is_local_address(host)
 
 
-def keep_existing_install_open() -> bool:
-    """Installs from before 0.11 had sign-in off unless the operator turned
-    it on. Keep them that way: when the switch was never set and the
-    install already has data, store "false" so nothing changes for them.
-    Returns True when it did."""
+SIGN_IN_BACK_ON_KEY = "security.sign_in_back_on"
+
+
+def turn_sign_in_back_on_once() -> bool:
+    """0.11.0 saved sign-in as off at the second start of a new install, so
+    a stored "false" from before this can't be told from someone turning it
+    off. Turn it back on once per install; the marker keeps a later "off"
+    chosen on purpose. Runs at every start and after a restore (an older
+    backup has no marker). Returns True when it turned sign-in back on."""
     from . import runtime_config
 
-    raw = runtime_config.get_with_fallback(AUTH_REQUIRED_KEY)
-    if raw not in (None, ""):
+    if runtime_config.get_with_fallback(SIGN_IN_BACK_ON_KEY):
         return False
-    if not _has_existing_data():
-        return False
-    runtime_config.set_value(AUTH_REQUIRED_KEY, "false")
-    return True
-
-
-def _has_existing_data() -> bool:
-    from sqlalchemy import func, select
-
-    from . import runtime_config
-    from .db import SessionLocal
-    from .models import Game
-
-    if runtime_config.get_with_fallback(PASSWORD_HASH_KEY) or runtime_config.get_with_fallback(API_KEY_KEY):
-        return True
-    if runtime_config.get_with_fallback("setup.completed_at"):
-        return True
-    with SessionLocal() as s:
-        return (s.scalar(select(func.count()).select_from(Game)) or 0) > 0
+    turned = not is_auth_required()
+    if turned:
+        runtime_config.set_value(AUTH_REQUIRED_KEY, "true")
+    runtime_config.set_value(SIGN_IN_BACK_ON_KEY, "1")
+    return turned
 
 
 def set_auth_required(enabled: bool) -> None:
@@ -316,7 +377,7 @@ def set_auth_required(enabled: bool) -> None:
     has been set — that would lock the operator out of the UI with no
     recovery path short of ``arcadarr reset-auth``."""
     if enabled and not has_password():
-        raise ValueError("Set a password before enabling auth_required, or you'll lock yourself out.")
+        raise ValueError(tr("Set a password before enabling auth_required, or you'll lock yourself out."))
     from . import runtime_config
 
     runtime_config.set_value(AUTH_REQUIRED_KEY, "true" if enabled else "false")
@@ -325,11 +386,67 @@ def set_auth_required(enabled: bool) -> None:
 SESSION_COOKIE = "arcadarr_session"
 
 
-def issue_session_cookie() -> str:
-    """Sign a fresh session for the single operator. The payload is
-    deliberately minimal — there's only one user."""
+def issue_session_cookie(user=None) -> str:
+    """Sign a fresh session for ``user`` (a users.User; user 1 when
+    omitted). The cookie names the user and their session_version."""
+    from .db import SessionLocal
+    from .models import User
+    from .users import cookie_payload
+
     secret = get_or_create_session_secret()
-    return sign_session({"u": "admin"}, secret)
+    if user is None:
+        with SessionLocal() as s:
+            user = s.get(User, 1)
+            if user is None:
+                raise ValueError(tr("There's no account to sign in to yet."))
+            return sign_session(cookie_payload(user), secret)
+    return sign_session(cookie_payload(user), secret)
+
+
+def session_who(cookie: str | None):
+    """The signed-in person a session cookie names (users.Who), or None when
+    the cookie is bad, expired, or ended by a password reset, role change or
+    reset-auth."""
+    if not cookie:
+        return None
+    payload = verify_session(cookie, get_or_create_session_secret())
+    if payload is None:
+        return None
+    from .db import SessionLocal
+    from .users import Who, from_payload
+
+    with SessionLocal() as s:
+        u = from_payload(s, payload)
+        return Who(u.id, u.username, u.role) if u else None
+
+
+def request_who(*, cookie: str | None, api_key: str | None, host: str | None = None):
+    """Who is calling (users.Who), or None when nobody is signed in.
+
+    A signed-in person keeps their own role, even on a local address with
+    "no sign-in on this network" on. Then an API key (an admin), then the
+    local-address opt-out (an admin)."""
+    who = session_who(cookie)
+    if who is not None:
+        return who
+    if api_key:
+        from .users import api_key_who
+
+        if constant_time_api_key_match(api_key):
+            return api_key_who()
+        try:
+            from .services.api_keys import authenticate as _named_auth
+
+            name = _named_auth(api_key)
+            if name:
+                return api_key_who(name if isinstance(name, str) else None)
+        except Exception:
+            pass
+    if host is not None and local_bypass_applies(host):
+        from .users import LOCAL
+
+        return LOCAL
+    return None
 
 
 def authenticate_request(
@@ -344,10 +461,8 @@ def authenticate_request(
     - Legacy single key in ``runtime_config[security.api_key]``
     - Named keys in the ``ApiKey`` table (preferred; stamps last_used_at)
     """
-    if cookie:
-        secret = get_or_create_session_secret()
-        if verify_session(cookie, secret) is not None:
-            return "session"
+    if cookie and session_who(cookie) is not None:
+        return "session"
     if api_key:
         if constant_time_api_key_match(api_key):
             return "api_key"
@@ -361,22 +476,27 @@ def authenticate_request(
     return None
 
 
-def reset_auth_state() -> None:
+def reset_auth_state(name: str | None = None) -> str | None:
     """Forgotten-password recovery, for the ``arcadarr reset-auth`` CLI.
 
-    Wipes the password, API key, local-address opt-out and session secret,
+    Clears one admin's password (``name``, or the first admin), so the
+    sign-in page lets them set a new one; everyone else keeps theirs and
+    stays signed in. Also wipes the API key and the local-address opt-out,
     and stores sign-in as required. Storing "true" (not deleting the key)
-    matters: with the key gone, the next start would take this install for
-    one from before 0.11 and turn sign-in off (see
-    keep_existing_install_open). With it set, the app goes back to the
-    "create your admin account" screen."""
+    keeps it explicit. Returns the admin's name, or None when
+    there's no account at all (the first-run screen makes one).
+    Raises users.UserError for a name that isn't an admin."""
     from . import runtime_config
+    from .db import SessionLocal
+    from .users import reset_sign_in
 
-    for key in (
-        PASSWORD_HASH_KEY,
-        API_KEY_KEY,
-        LOCAL_BYPASS_KEY,
-        SESSION_SECRET_KEY,
-    ):
+    with SessionLocal() as s:
+        _ensure_users(s)
+        u = reset_sign_in(s, name)
+        who = u.username if u else None
+    for key in (API_KEY_KEY, LOCAL_BYPASS_KEY):
         runtime_config.delete(key)
+    if who is None:
+        runtime_config.delete(PASSWORD_HASH_KEY)
     runtime_config.set_value(AUTH_REQUIRED_KEY, "true")
+    return who

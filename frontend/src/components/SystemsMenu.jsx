@@ -1,9 +1,11 @@
+import { CornerDownLeft } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { useFetch } from '../useFetch.js';
 import { best, byMaker, finds, listed, step } from '../systems.js';
 import { CloseIcon } from './NavDrawer.jsx';
+import { t, tp } from '../i18n.js';
 
 // The Systems button at the top of every page. It shows the system the Games
 // page is filtered to, and opens a wide panel with every system that has
@@ -37,13 +39,13 @@ export default function SystemsMenu() {
   const slug = onGames ? new URLSearchParams(search).get('platform') || '' : null;
   const system = slug ? data.find((p) => p.slug === slug) : null;
   const chosen = slug ? (system?.name ?? slug) : null;
-  const says = chosen ?? (onGames ? 'All systems' : 'Choose a system');
+  const says = chosen ?? (onGames ? t('All systems') : t('Choose a system'));
   // "Super Nintendo Entertainment System" doesn't fit on a phone or small
   // tablet; "SNES" does.
   const short = chosen && chosen.length > 20 ? system?.short_name : null;
 
   return (
-    <nav aria-label="Systems" className="flex min-w-0 flex-1 items-stretch md:flex-none md:shrink">
+    <nav aria-label={t('Systems')} className="flex min-w-0 flex-1 items-stretch md:flex-none md:shrink">
       <button
         ref={opener}
         type="button"
@@ -61,7 +63,7 @@ export default function SystemsMenu() {
         <GridIcon />
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="font-mono text-[10px] uppercase leading-tight tracking-wider" style={{ color: 'var(--color-ink-dim)' }}>
-            Systems
+            {t('Systems')}
           </span>
           {short && <span className="truncate text-sm font-semibold leading-tight lg:hidden">{short}</span>}
           <span className={`truncate text-sm font-semibold leading-tight ${short ? 'max-lg:hidden' : ''}`}>{says}</span>
@@ -72,8 +74,8 @@ export default function SystemsMenu() {
         <button
           type="button"
           onClick={() => navigate('/games')}
-          aria-label={`Clear ${chosen}, show all systems`}
-          title="Show all systems"
+          aria-label={t('Clear {name}, show all systems', { name: chosen })}
+          title={t('Show all systems')}
           className="flex w-11 shrink-0 items-center justify-center rounded-r-md border-l-0! surface-2 hover:opacity-90"
           style={{ borderColor: 'var(--color-accent)' }}
         >
@@ -186,7 +188,7 @@ function Panel({ systems, slug, opener, onClose }) {
         id={PANEL_ID}
         role="dialog"
         aria-modal="true"
-        aria-label="Systems"
+        aria-label={t('Systems')}
         tabIndex={-1}
         onKeyDown={onKeyDown}
         className="systems-panel flex flex-col shadow-2xl outline-hidden"
@@ -202,8 +204,8 @@ function Panel({ systems, slug, opener, onClose }) {
             type="search"
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder="Type to find a system"
-            aria-label="Find a system"
+            placeholder={t('Type to find a system')}
+            aria-label={t('Find a system')}
             autoComplete="off"
             spellCheck={false}
             className="min-h-[46px] min-w-0 flex-1 rounded-md px-3 text-base surface-2"
@@ -212,7 +214,7 @@ function Panel({ systems, slug, opener, onClose }) {
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close"
+            aria-label={t('Close')}
             className="flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-md surface-2 hover:opacity-90"
           >
             <CloseIcon />
@@ -220,17 +222,17 @@ function Panel({ systems, slug, opener, onClose }) {
         </div>
         <div aria-live="polite" className="sr-only">
           {typed && (enter
-            ? `${shown.length} ${shown.length === 1 ? 'system' : 'systems'}. Enter opens ${enter.name}.`
-            : 'No system by that name.')}
+            ? tp(shown.length, '{n} system. Enter opens {name}.', '{n} systems. Enter opens {name}.', { name: enter.name })
+            : t('No system by that name.'))}
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3">
           {!typed && (
             <div className="mb-3">
-              <System slug="" name="All systems" count={total} on={slug === ''} onPick={onClose} />
+              <System slug="" name={t('All systems')} count={total} on={slug === ''} onPick={onClose} />
             </div>
           )}
           {typed && shown.length === 0 && (
-            <p className="px-3 py-6 text-center wrap-anywhere">No system matches “{text.trim()}”.</p>
+            <p className="px-3 py-6 text-center wrap-anywhere">{t('No system matches “{text}”.', { text: text.trim() })}</p>
           )}
           <div className="systems-columns">
             {groups.map((g) => (
@@ -285,9 +287,9 @@ function System({ slug, name, maker, count, on, enter = false, onPick }) {
         {name}
         {maker && <span className="system-row__dim text-sm font-normal"> · {maker}</span>}
       </span>
-      {enter && <span className="system-row__dim font-mono text-xs" aria-hidden="true" title="Enter opens this one">↵</span>}
+      {enter && <span className="system-row__dim font-mono text-xs" aria-hidden="true" title={t('Enter opens this one')}><CornerDownLeft size={14} /></span>}
       <span className="system-row__dim shrink-0 font-mono text-sm">
-        {number(count)}<span className="sr-only"> {count === 1 ? 'game' : 'games'}</span>
+        {number(count)}<span className="sr-only"> {tp(count, 'game', 'games')}</span>
       </span>
     </Link>
   );

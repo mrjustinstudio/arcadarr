@@ -1,5 +1,10 @@
 # Migrating an existing install to Postgres
 
+> **This doesn't work yet.** No Arcadarr release includes a Postgres driver
+> (`psycopg`), so the Docker image and the installs from a release can't
+> connect to Postgres. Stay on SQLite. This page is kept for when a release
+> adds the driver.
+
 Arcadarr ships with SQLite by default — that's the right choice for
 ~95 % of self-hosted installs. Move to Postgres if any of these apply:
 
@@ -27,8 +32,10 @@ This guide walks the move with zero downtime past the restart.
   carry over byte-for-byte.
 - Game / Edition / Grab / Collection / Franchise / Webhook / Audit
   history — all preserved.
-- The forward-only column migration (`_add_missing_columns`) keeps
-  working on Postgres exactly the way it does on SQLite.
+- The forward-only column migration (`_add_missing_columns`) and the
+  numbered migrations (`migrations.py`) work on Postgres exactly the way
+  they do on SQLite. The copied database starts at schema 0 and is
+  brought up to date at Arcadarr's first start.
 
 ## Prerequisites
 

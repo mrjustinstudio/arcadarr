@@ -18,6 +18,7 @@ import time
 from typing import Any
 
 from .. import runtime_config
+from ..words import tr, tr_n
 from . import arcadarr_instance, custom
 from .arcadarr_instance import ArcadarrList
 from .base import ImportListError
@@ -62,15 +63,15 @@ def configured() -> list:
 def test_list(name: str) -> tuple[bool, str]:
     cls = LISTS.get(name)
     if cls is None:
-        return False, f"Unknown list: {name}"
+        return False, tr("Unknown list: {name}", name=name)
     lst = cls.from_config()
     if lst is None:
-        return False, f"{cls.label} isn't set up yet"
+        return False, tr("{label} isn't set up yet", label=cls.label)
     try:
         entries = lst.fetch()
     except ImportListError as e:
         return False, str(e)
-    return True, f"Found {len(entries)} game{'' if len(entries) == 1 else 's'}"
+    return True, tr_n(len(entries), "Found {n} game", "Found {n} games")
 
 
 def sync(*, dry_run: bool = False, only: str | None = None) -> dict[str, Any]:

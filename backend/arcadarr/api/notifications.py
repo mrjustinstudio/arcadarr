@@ -9,8 +9,10 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from .. import notifications
+from .. import notifications, runtime_config
+from ..words import tr
 from .schemas import TestConnectionResult
+from .settings import TestValues, test_overrides
 
 router = APIRouter(prefix="/api/notifications", tags=["notifications"])
 
@@ -27,12 +29,14 @@ def list_channels() -> list[ChannelStatus]:
 
 
 @router.post("/test/{name}", response_model=TestConnectionResult)
-def test_channel(name: str) -> TestConnectionResult:
+def test_channel(name: str, payload: TestValues | None = None) -> TestConnectionResult:
+    """Sends a test with the values in the body (the form, saved or not)."""
     if name not in notifications.CHANNELS:
-        raise HTTPException(status_code=404, detail=f"Unknown channel: {name}")
+        raise HTTPException(status_code=404, detail=tr("Unknown channel: {name}", name=name))
     cls = notifications.CHANNELS[name]
-    instance = cls.from_config()
-    if instance is None:
-        return TestConnectionResult(ok=False, message=f"{name} is not configured.")
-    ok, msg = instance.test()
+    with runtime_config.overriding(test_overrides(payload)):
+        instance = cls.from_config()
+        if instance is None:
+            return TestConnectionResult(ok=False, message=tr("{name} is not configured.", name=name))
+        ok, msg = instance.test()
     return TestConnectionResult(ok=ok, message=msg)

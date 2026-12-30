@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import runtime_config
+from ..words import tr
 from .base import render_default_text
 
 PATH_KEY = "notifications.custom_script.path"
@@ -94,8 +95,8 @@ class CustomScriptChannel:
     def test(self) -> tuple[bool, str]:
         try:
             self.send("test", {"title": "Arcadarr", "message": "Test from Settings."})
-            return True, "The script ran and exited with 0."
+            return True, tr("The script ran and exited with 0.")
         except subprocess.TimeoutExpired:
-            return False, f"The script took longer than {int(self._timeout)} seconds."
+            return False, tr("The script took longer than {timeout} seconds.", timeout=int(self._timeout))
         except Exception as e:
             return False, str(e)

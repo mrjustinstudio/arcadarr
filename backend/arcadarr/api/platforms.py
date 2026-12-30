@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from ..db import SessionLocal
 from ..models import Game, Platform
+from ..words import tr
 from .schemas import PlatformOut, PlatformWithCount
 
 router = APIRouter(prefix="/api/platforms", tags=["platforms"])
@@ -40,7 +41,7 @@ def list_platforms(s: Session = Depends(_session)) -> list[PlatformWithCount]:
 def get_platform(slug: str, s: Session = Depends(_session)) -> PlatformOut:
     p = s.scalar(select(Platform).where(Platform.slug == slug))
     if p is None:
-        raise HTTPException(status_code=404, detail="Platform not found")
+        raise HTTPException(status_code=404, detail=tr("Platform not found"))
     return PlatformOut.model_validate(p)
 
 
@@ -66,12 +67,12 @@ def patch_platform(
 ) -> PlatformOut:
     p = s.scalar(select(Platform).where(Platform.slug == slug))
     if p is None:
-        raise HTTPException(status_code=404, detail="Platform not found")
+        raise HTTPException(status_code=404, detail=tr("Platform not found"))
     data = payload.model_dump(exclude_unset=True)
     for key, value in data.items():
         if key == "folder_name":
             if value is None or not value.strip():
-                raise HTTPException(status_code=400, detail="folder_name cannot be empty.")
+                raise HTTPException(status_code=400, detail=tr("folder_name cannot be empty."))
         # ``enabled`` is the one field where None is a no-op rather than
         # a clear (we don't allow setting it back to "default"); skip if
         # not explicitly provided.
@@ -103,7 +104,7 @@ def export_gamelist(slug: str, s: Session = Depends(_session)) -> Response:
     drops in next to the ROMs without rewrites."""
     platform = s.scalar(select(Platform).where(Platform.slug == slug))
     if platform is None:
-        raise HTTPException(status_code=404, detail="Platform not found")
+        raise HTTPException(status_code=404, detail=tr("Platform not found"))
     return Response(
         content=gamelist_service.render(s, platform),
         media_type="application/xml",
@@ -127,7 +128,7 @@ def write_gamelists(s: Session = Depends(_session)) -> dict:
 def _platform_or_404(s: Session, slug: str) -> Platform:
     p = s.scalar(select(Platform).where(Platform.slug == slug))
     if p is None:
-        raise HTTPException(status_code=404, detail="Platform not found")
+        raise HTTPException(status_code=404, detail=tr("Platform not found"))
     return p
 
 

@@ -1,8 +1,21 @@
 # Auth
 
-Arcadarr is single-operator by design — *one* trusted human runs the
-home-lab. Multi-user is a deliberate non-goal for v1; the schema is
-multi-user-ready but no UI exposes it.
+One or more people sign in, each with a name, a password and a role:
+
+| Role | What they can do |
+|---|---|
+| **Admin** | Everything. |
+| **User** | Browse the library, Wanted, History, the calendar and the Dashboard counts. Change nothing; no live events; no file paths, folder paths, indexer addresses or download links in any answer (a game's file is shown by its name). |
+
+People are added in Settings → Users. The middleware decides from one
+table (`arcadarr/users.py`: `allowed()`), and `tests/test_users.py`
+lists every route with its role, so a new route fails the tests until
+someone decides who may use it. A User's JSON answers pass through
+`users.scrub()`, which drops path, address and link fields.
+
+The last admin can't be removed or made a User. Changing a person's role
+or password signs them out everywhere. Each change is recorded with who
+made it (Settings → Users → Recent changes).
 
 ## Sign-in
 
@@ -11,9 +24,12 @@ admin account" screen, and until that account exists every API call
 answers 401 (only the web app's shell, `/api/system/health`, the
 sign-in endpoints and the TV link-code endpoints stay open).
 
-Installs from before 0.11 are left as they were: if sign-in was never
-turned on there, it stays off until you turn it on in
-Settings → Security.
+Sign-in stays on until an admin turns it off in Settings → Security.
+Making the admin account saves it as on.
+
+Coming from 0.11.0: the first start of 0.11.1 or later turns sign-in back
+on once, whatever 0.11.0 had saved. If you had turned it off on purpose,
+turn it off again in Settings → Security; it then stays off.
 
 ### The admin account (browser)
 
@@ -21,7 +37,14 @@ Settings → Security.
 First visit → Create your admin account → choose a password (8+ characters)
 ```
 
-Change it later in Settings → Security → Change password.
+That account is named **admin**. While it's the only one, the sign-in
+page asks for the password only; once a second person is added it asks
+for the name too. Change your own password from the person icon → My
+account.
+
+Upgrading from a version without roles: the existing password becomes
+user 1, "admin", an Admin (migration 4). Sessions from before keep
+working until that password changes.
 
 Behind the scenes:
 
@@ -39,6 +62,11 @@ Settings → Security → "Not required for local addresses" lets browsers
 on your home network in without signing in. It is **off** by default and
 needs the admin account first. "Local" means loopback, the private
 ranges (10/8, 172.16/12, 192.168/16, fc00::/7) and link-local.
+
+Someone who isn't signed in counts as an Admin then. A person who **is**
+signed in keeps their own role at home. With two or more people this
+gives a warning on System → Status and Settings → Users (with a button to
+turn it off), because anyone at home could act as an Admin.
 
 > **Warning: reverse proxies.** A proxy connects to Arcadarr from its
 > own address, and in Docker that address is private (often
@@ -96,6 +124,11 @@ doesn't apply here; the web app falls back to polling.
   15 minutes, and 20 wrong passwords from everyone together closes
   sign-in for everybody for 15 minutes. A correct password clears that
   address's count.
+- Per name: after 3 wrong passwords for one name, its next tries wait a
+  little longer each time (half a second, doubling, at most 8 seconds).
+  A name is never locked, so a stranger guessing can't keep its owner
+  out. A name that doesn't exist costs the same password work as a wrong
+  password, and both answer "Wrong name or password.".
 
 The client address is the connecting address, or, through a proxy listed
 in `ARCADARR_TRUSTED_PROXIES`, the visitor's address from
@@ -113,6 +146,38 @@ arcadarr.example.com {
     reverse_proxy localhost:6502
 }
 ```
+
+### Under a sub-path (URL base)
+
+To serve Arcadarr at `https://example.com/arcadarr` instead of its own
+host name:
+
+1. Open **Settings > General** and set **URL base** to `/arcadarr`, or set
+   the environment variable `ARCADARR_URL_BASE=/arcadarr` (it wins over
+   the setting).
+2. Restart Arcadarr.
+3. Point the proxy at Arcadarr **without stripping the prefix**, for
+   example in Caddy:
+
+   ```
+   example.com {
+       reverse_proxy /arcadarr* localhost:6502
+   }
+   ```
+
+   or in nginx: `location /arcadarr/ { proxy_pass http://localhost:6502; }`
+   (no path after the port, so the prefix is passed on), plus the usual
+   WebSocket upgrade headers.
+4. Open `https://example.com/arcadarr`.
+
+Everything moves with the base: the web app, the API
+(`/arcadarr/api/...`), `/arcadarr/docs`, `/arcadarr/metrics`, the live
+updates socket (`/arcadarr/ws/events`), the calendar feed and RetroCouch
+(`/arcadarr/api/couch`, whose cover and screenshot links include the
+base). Update anything that calls the API (Prowlarr, Homepage widgets,
+monitors, RetroCouch TVs) to the new address. A request for `/` is
+redirected to the base. The default is empty: Arcadarr at the root, as
+before.
 
 A few notes:
 
@@ -137,20 +202,22 @@ Forgot the password?
 
 ```
 docker exec -it arcadarr arcadarr reset-auth
+docker exec -it arcadarr arcadarr reset-auth --name NAME
 ```
 
-(Or `arcadarr reset-auth` if running bare-metal.)
+(Or `arcadarr reset-auth` if running bare-metal.) Without `--name` it
+resets the first admin.
 
 This:
-- Clears the password hash.
+- Clears that admin's password and signs them out. Everyone else keeps
+  their password and can still sign in. The sign-in page then says "New
+  password for NAME"; the first person to open it sets it, so do this
+  when you can set it straight away.
 - Clears the main API key (a new one is made when you next need it).
   Named API keys are kept; delete them in Settings → Security if they
   may have leaked.
 - Turns the local-address opt-out off.
-- Rotates `security.session_secret` (every existing session cookie
-  becomes invalid).
-- Keeps sign-in required. The next visit shows "Create your admin
-  account" again, even after a restart.
+- Keeps sign-in required, even after a restart.
 
 ## Threat model — what's covered
 

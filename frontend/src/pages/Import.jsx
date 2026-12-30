@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { postJSON } from '../api.js';
+import { t, tp } from '../i18n.js';
 import LibraryScanPanel from '../components/LibraryScanPanel.jsx';
+import MoveFromAppPanel from '../components/MoveFromAppPanel.jsx';
 
 function formatBytes(n) {
   if (!n) return '0 B';
@@ -67,19 +69,21 @@ export default function ImportPage() {
   return (
     <div>
       <div className="mb-4">
-        <h1 className="font-display text-2xl tracking-wider">Import</h1>
+        <h1 className="font-display text-2xl tracking-wider">{t('Import')}</h1>
         <p className="font-mono text-xs mt-1" style={{ color: 'var(--color-ink-dim)' }}>
-          Manual scan + run. Path must be inside the configured library or data dir.
+          {t('Manual scan + run. Path must be inside the configured library or data dir.')}
         </p>
       </div>
 
       <LibraryScanPanel />
 
+      <MoveFromAppPanel />
+
       <div className="surface rounded-lg p-4 max-w-3xl flex items-end gap-2 mb-4">
         <label className="block flex-1">
           <span className="font-mono text-[10px] uppercase tracking-wider"
                 style={{ color: 'var(--color-ink-dim)' }}>
-            Folder to scan
+            {t('Folder to scan')}
           </span>
           <input
             value={path}
@@ -95,12 +99,12 @@ export default function ImportPage() {
           className="px-3 py-2 rounded-sm text-xs font-mono uppercase tracking-wider disabled:opacity-50"
           style={{ background: 'var(--color-accent)', color: 'var(--color-bg)' }}
         >
-          {busy ? 'Scanning…' : 'Scan'}
+          {busy ? t('Scanning…') : t('Scan')}
         </button>
       </div>
 
       {error && (
-        <div className="surface rounded-lg p-4 mb-4 text-sm" style={{ color: '#ef4444' }}>
+        <div className="surface rounded-lg p-4 mb-4 text-sm" style={{ color: 'var(--color-bad)' }}>
           {String(error.message ?? error)}
         </div>
       )}
@@ -108,13 +112,13 @@ export default function ImportPage() {
       {runResult && (
         <div className="surface rounded-lg p-4 mb-4">
           <div className="font-display text-sm mb-2">
-            Imported {runResult.imported.length} · Skipped {runResult.skipped.length}
+            {t('Imported {imported} · Skipped {skipped}', { imported: runResult.imported.length, skipped: runResult.skipped.length })}
           </div>
           {runResult.skipped.length > 0 && (
             <details>
               <summary className="font-mono text-xs cursor-pointer"
                        style={{ color: 'var(--color-ink-dim)' }}>
-                Show skipped files
+                {t('Show skipped files')}
               </summary>
               <ul className="font-mono text-xs mt-2 space-y-1"
                   style={{ color: 'var(--color-ink-dim)' }}>
@@ -128,7 +132,7 @@ export default function ImportPage() {
       {scanResult && scanResult.length === 0 && (
         <div className="surface rounded-lg p-4 font-mono text-xs"
              style={{ color: 'var(--color-ink-dim)' }}>
-          No files found in that folder.
+          {t('No files found in that folder.')}
         </div>
       )}
 
@@ -136,19 +140,19 @@ export default function ImportPage() {
         <div className="surface rounded-lg overflow-hidden">
           <div className="px-4 py-2 flex items-center gap-3 border-b divider">
             <span className="font-mono text-xs" style={{ color: 'var(--color-ink-dim)' }}>
-              {selected.size} of {scanResult.length} selected
+              {tp(selected.size, '{n} of {total} selected', '{n} of {total} selected', { total: scanResult.length })}
             </span>
             <button
               onClick={() => setSelected(new Set(scanResult.map((c) => c.file_path)))}
               className="font-mono text-[10px] uppercase tracking-wider px-2 py-1 rounded-sm surface-2"
             >
-              Select all
+              {t('Select all')}
             </button>
             <button
               onClick={() => setSelected(new Set())}
               className="font-mono text-[10px] uppercase tracking-wider px-2 py-1 rounded-sm surface-2"
             >
-              Clear
+              {t('Clear')}
             </button>
             <div className="flex-1" />
             <button
@@ -157,7 +161,7 @@ export default function ImportPage() {
               className="px-3 py-1.5 rounded-sm text-xs font-mono uppercase tracking-wider disabled:opacity-50"
               style={{ background: 'var(--color-accent)', color: 'var(--color-bg)' }}
             >
-              {busy ? 'Importing…' : `Import ${selected.size}`}
+              {busy ? t('Importing…') : t('Import {n}', { n: selected.size })}
             </button>
           </div>
           <div className="overflow-x-auto">
@@ -165,10 +169,10 @@ export default function ImportPage() {
             <thead style={{ background: 'var(--color-surface-2)' }}>
               <tr className="font-mono text-[10px] uppercase tracking-wider text-left">
                 <th className="px-3 py-2 w-8"></th>
-                <th className="px-3 py-2">File</th>
-                <th className="px-3 py-2">Platform</th>
-                <th className="px-3 py-2">Match</th>
-                <th className="px-3 py-2 text-right">Size</th>
+                <th className="px-3 py-2">{t('File')}</th>
+                <th className="px-3 py-2">{t('Platform')}</th>
+                <th className="px-3 py-2">{t('Match')}</th>
+                <th className="px-3 py-2 text-right">{t('Size')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divider">
@@ -178,7 +182,7 @@ export default function ImportPage() {
                     <label className="tap-area">
                       <input
                         type="checkbox"
-                        aria-label={`Select ${c.file_path.split('/').pop()}`}
+                        aria-label={t('Select {name}', { name: c.file_path.split('/').pop() })}
                         checked={selected.has(c.file_path)}
                         onChange={() => toggle(c.file_path)}
                       />
@@ -191,10 +195,10 @@ export default function ImportPage() {
                     {c.proposed_platform_slug ?? '—'}
                   </td>
                   <td className="px-3 py-2 text-xs"
-                      style={{ color: c.proposed_game_id ? '#22c55e' : 'var(--color-ink-dim)' }}>
+                      style={{ color: c.proposed_game_id ? 'var(--color-ok)' : 'var(--color-ink-dim)' }}>
                     {c.proposed_game_id
-                      ? `Matched: ${c.proposed_title}`
-                      : c.proposed_title || 'No match — add the game first'}
+                      ? t('Matched: {title}', { title: c.proposed_title })
+                      : c.proposed_title || t('No match — add the game first')}
                   </td>
                   <td className="px-3 py-2 font-mono text-xs text-right">
                     {formatBytes(c.file_size)}

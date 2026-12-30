@@ -123,9 +123,8 @@ probe_url() {
 # ---------- GHCR multi-arch manifest ----------
 
 GHCR_TOKEN_URL="https://ghcr.io/token?scope=repository:${OWNER}/${REPO}:pull&service=ghcr.io"
-# release.yml pushes the multi-arch manifest with the literal tag
-# (github.ref_name = "v0.6.0"), so probe with the v intact.
-GHCR_MANIFEST_URL="https://ghcr.io/v2/${OWNER}/${REPO}/manifests/${TAG}"
+# Image tags have no "v" (git tag v0.12.0 is image 0.12.0).
+GHCR_MANIFEST_URL="https://ghcr.io/v2/${OWNER}/${REPO}/manifests/${TAG#v}"
 
 ghcr_check() {
   local token_response bearer
@@ -174,7 +173,9 @@ probe "Helm chart-repo index reachable" \
 # also fine to hit anonymously for public repos.
 
 RELEASE_API_URL="https://api.github.com/repos/${OWNER}/${REPO}/releases/tags/${TAG}"
-SDIST_NAME="${REPO}-${TAG#v}.tar.gz"
+# Python writes a beta's version its own way: 0.12.0-beta.1 is 0.12.0b1.
+SDIST_VERSION=$(printf '%s' "${TAG#v}" | sed -E 's/-alpha\.?/a/; s/-beta\.?/b/; s/-rc\.?/rc/')
+SDIST_NAME="${REPO}-${SDIST_VERSION}.tar.gz"
 HOMEBREW_FORMULA_URL="https://raw.githubusercontent.com/${OWNER}/homebrew-${REPO}/main/Formula/${REPO}.rb"
 
 # Cache the release JSON so multiple probes can re-use it.

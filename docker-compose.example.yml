@@ -2,8 +2,7 @@
 #
 # Spins up Arcadarr alongside the companion apps a typical home-lab
 # operator runs: Prowlarr (indexer aggregator) and qBittorrent
-# (download client). Postgres is included as a comment-block — flip
-# it on if your library is large enough to want a real database.
+# (download client). Arcadarr keeps its data in SQLite in ./data/arcadarr.
 #
 # Save this as docker-compose.yml in a fresh directory, set
 # PUID/PGID/TZ to match your host, and:
@@ -53,11 +52,11 @@ services:
       <<: *env
       ARCADARR_DATA_DIR: /data
       ARCADARR_LIBRARY_DIR: /library
+      # For a read-only, in-place library (/library mounted :ro), set
+      # this to false so Arcadarr only reads it and never files into it.
+      # ARCADARR_LIBRARY_ORGANIZE: "false"
       # Optional: a community-indexers registry (none by default).
       # ARCADARR_FEDERATION_REGISTRY_URL: https://example.com/registry.json
-      # Uncomment to use Postgres (also uncomment the postgres
-      # service block below):
-      # ARCADARR_DATABASE_URL: postgresql+psycopg://arcadarr:${POSTGRES_PASSWORD:-arcadarr}@postgres:5432/arcadarr
     volumes:
       - ./data/arcadarr:/data
       # Point this at your ROM library. Arcadarr hardlinks imports
@@ -71,11 +70,6 @@ services:
       timeout: 5s
       retries: 3
       start_period: 30s
-    # Wait for Postgres if you uncommented it. Otherwise this can be
-    # removed.
-    # depends_on:
-    #   postgres:
-    #     condition: service_healthy
 
   prowlarr:
     <<: *defaults
@@ -106,28 +100,3 @@ services:
       # cache-on-NVMe disk and /library to a slower RAID array.
       - ./downloads:/downloads
       - ./library:/library
-
-  # ---- Optional: Postgres ----
-  # Uncomment this block AND the ARCADARR_DATABASE_URL line above to
-  # run on Postgres. After flipping the env var, run
-  #   docker compose run --rm arcadarr arcadarr migrate-db --to \
-  #       postgresql+psycopg://arcadarr:<pw>@postgres:5432/arcadarr --yes
-  # to copy your existing SQLite data over before restarting.
-  #
-  # postgres:
-  #   <<: *defaults
-  #   image: postgres:16
-  #   container_name: arcadarr-postgres
-  #   networks: [arcadarr-net]
-  #   environment:
-  #     <<: *env
-  #     POSTGRES_USER: arcadarr
-  #     POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-arcadarr}
-  #     POSTGRES_DB: arcadarr
-  #   volumes:
-  #     - ./data/postgres:/var/lib/postgresql/data
-  #   healthcheck:
-  #     test: ["CMD-SHELL", "pg_isready -U arcadarr"]
-  #     interval: 10s
-  #     timeout: 5s
-  #     retries: 5

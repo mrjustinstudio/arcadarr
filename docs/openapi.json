@@ -25,6 +25,10 @@
       "description": "Systems (NES, PlayStation, ...) and per-system exports."
     },
     {
+      "name": "Library folders",
+      "description": "The folders ROMs are kept in, and where new games go."
+    },
+    {
       "name": "Activity",
       "description": "Wanted list, download queue, history, blocklist, calendar."
     },
@@ -84,6 +88,18 @@
             }
           }
         },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-admin-only": true,
         "description": "Releases Arcadarr won't grab again, with the reason."
       }
     },
@@ -120,6 +136,18 @@
             }
           }
         },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-admin-only": true,
         "description": "Remove a release from the blocklist so it can be grabbed again."
       }
     },
@@ -182,6 +210,17 @@
             }
           }
         },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
         "description": "Release dates of library games between `days_back` and `days_ahead` from today."
       }
     },
@@ -240,6 +279,17 @@
             }
           }
         },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
         "description": "The same dates as an iCalendar feed to subscribe to. Calendar apps can't send headers, so pass the key as `?api_key=` when sign-in is on."
       }
     },
@@ -266,7 +316,79 @@
             }
           }
         },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
         "description": "Your collections of games."
+      }
+    },
+    "/api/covers": {
+      "get": {
+        "tags": [
+          "Games"
+        ],
+        "summary": "A cover, through Arcadarr",
+        "description": "The picture at `url` (a search result's `cover_url`), fetched by Arcadarr so the viewer's browser never visits the metadata site. Only http and https on their usual ports, only from the public internet (every redirect checked too, at most 3), only JPEG, PNG, WebP, GIF or AVIF judged by its bytes, at most 10 MB. `400` when Arcadarr won't fetch the address, `502` when no picture came; both say only \"No picture.\"",
+        "operationId": "get_cover_api_covers_get",
+        "parameters": [
+          {
+            "name": "url",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 2048,
+              "title": "Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "image/jpeg": {},
+              "image/png": {},
+              "image/webp": {},
+              "image/gif": {},
+              "image/avif": {}
+            }
+          },
+          "400": {
+            "description": "Arcadarr doesn't fetch that address."
+          },
+          "502": {
+            "description": "No picture came from that address."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ]
       }
     },
     "/api/discover": {
@@ -336,6 +458,17 @@
             }
           }
         },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
         "description": "New and upcoming games found by the discovery job."
       }
     },
@@ -379,7 +512,19 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-admin-only": true
       }
     },
     "/api/download-clients": {
@@ -405,6 +550,18 @@
             }
           }
         },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-admin-only": true,
         "description": "Each download client, whether it is set up and which one is active."
       }
     },
@@ -431,6 +588,17 @@
             }
           }
         },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
         "description": "Franchises and how many games each has."
       }
     },
@@ -529,6 +697,25 @@
             "description": "Title contains (case-insensitive)"
           },
           {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "title",
+                "added",
+                "released",
+                "rating",
+                "system"
+              ],
+              "type": "string",
+              "description": "title (A-Z), added / released (newest first), rating (highest), system",
+              "default": "title",
+              "title": "Sort"
+            },
+            "description": "title (A-Z), added / released (newest first), rating (highest), system"
+          },
+          {
             "name": "limit",
             "in": "query",
             "required": false,
@@ -578,6 +765,17 @@
             }
           }
         },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
         "description": "Games in the library, by title. Filter by `platform` (slug), `status`, `monitored` or a title search `q`. Paged with `limit` / `offset`; the `X-Total-Count` header carries the total."
       },
       "post": {
@@ -618,7 +816,19 @@
             }
           }
         },
-        "description": "Add a game to the library, usually from a metadata search result (`GET /api/metadata/search`). It is monitored by default, so it joins the wanted list and is searched for on the next sweep."
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-admin-only": true,
+        "description": "Add a game to the library, usually from a metadata search result (`GET /api/metadata/search`). It is monitored by default, so it joins the wanted list and is searched for on the next sweep. Optional `library_folder_id` (from `GET /api/library-folders`) picks the folder its files go to."
       }
     },
     "/api/games/bulk": {
@@ -660,6 +870,18 @@
             }
           }
         },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-admin-only": true,
         "description": "Monitor, unmonitor or delete several games in one call."
       }
     },
@@ -703,6 +925,17 @@
             }
           }
         },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
         "description": "One game with its details, editions (the files Arcadarr has) and status."
       },
       "patch": {
@@ -754,7 +987,19 @@
             }
           }
         },
-        "description": "Change fields such as `monitored`, `title` or `field_locks` (fields a metadata refresh must not overwrite). Send only the fields to change."
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-admin-only": true,
+        "description": "Change fields such as `monitored`, `title`, `library_folder_id` or `field_locks` (fields a metadata refresh must not overwrite). Send only the fields to change."
       },
       "delete": {
         "tags": [
@@ -788,6 +1033,18 @@
             }
           }
         },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-admin-only": true,
         "description": "Remove the game from the library and its cached cover. ROM files on disk are left alone."
       }
     },
@@ -797,7 +1054,7 @@
           "Games"
         ],
         "summary": "Cover image",
-        "description": "The game's box art as an image. Redirects to the remote cover while the local copy is still downloading; `404` when there is none.",
+        "description": "The game's box art as an image. Redirects to `GET /api/covers` with the remote cover while the local copy is still downloading; `404` when there is none.",
         "operationId": "get_cover_api_games__game_id__cover_get",
         "parameters": [
           {
@@ -829,7 +1086,18 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ]
       }
     },
     "/api/games/{game_id}/files": {
@@ -874,7 +1142,19 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-admin-only": true
       }
     },
     "/api/games/{game_id}/refresh": {
@@ -917,7 +1197,19 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-admin-only": true
       }
     },
     "/api/games/{game_id}/search": {
@@ -962,7 +1254,19 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-admin-only": true
       }
     },
     "/api/games/{game_id}/search-indexers": {
@@ -1007,7 +1311,19 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-admin-only": true
       }
     },
     "/api/history": {
@@ -1100,6 +1416,17 @@
             }
           }
         },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
         "description": "Grabs and imports, newest first. Filter by `game_id` or `status`."
       }
     },
@@ -1124,7 +1451,19 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-admin-only": true
       },
       "post": {
         "tags": [
@@ -1165,7 +1504,19 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-admin-only": true
       }
     },
     "/api/indexers": {
@@ -1191,6 +1542,18 @@
             }
           }
         },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-admin-only": true,
         "description": "Prowlarr and the YAML indexers, and whether each is set up."
       }
     },
@@ -1215,7 +1578,54 @@
             }
           }
         },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-admin-only": true,
         "description": "Successes, failures and response time per indexer."
+      }
+    },
+    "/api/library-folders": {
+      "get": {
+        "tags": [
+          "Library folders"
+        ],
+        "summary": "List library folders",
+        "operationId": "list_folders_api_library_folders_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response List Folders Api Library Folders Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
+        "description": "The folders ROMs are kept in, with free space, whether each can be reached (`online`) and whether it's read-only. `defaults` says where new games go: `default` (a folder id) and `systems` (system slug to folder id). A game's `library_folder_id` comes first, then its system's, then the default."
       }
     },
     "/api/lists/export": {
@@ -1271,6 +1681,18 @@
             }
           }
         },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-admin-only": true,
         "description": "The library as JSON (`fmt=json`) or CSV (`fmt=csv`). `monitored_only=true` leaves out unmonitored games."
       }
     },
@@ -1313,6 +1735,18 @@
             }
           }
         },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-admin-only": true,
         "description": "Add games from a JSON list (the export's format). Matches existing games and never deletes. `dry_run` previews without writing."
       }
     },
@@ -1386,7 +1820,19 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-admin-only": true
       }
     },
     "/api/metadata/search": {
@@ -1468,6 +1914,18 @@
             }
           }
         },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-admin-only": true,
         "description": "Look a title up in IGDB, TheGamesDB, MobyGames and ScreenScraper (those with keys). Each result can be sent to `POST /api/games`."
       }
     },
@@ -1494,6 +1952,18 @@
             }
           }
         },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-admin-only": true,
         "description": "Each notification channel and whether it is set up."
       }
     },
@@ -1520,6 +1990,17 @@
             }
           }
         },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
         "description": "Every system with its slug, names, folder name, file extensions, region order and game count."
       }
     },
@@ -1563,6 +2044,17 @@
             }
           }
         },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
         "description": "One system by slug."
       }
     },
@@ -1650,7 +2142,18 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ]
       }
     },
     "/api/platforms/{slug}/gamelist.xml": {
@@ -1691,7 +2194,19 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-admin-only": true
       }
     },
     "/api/quality": {
@@ -1717,6 +2232,18 @@
             }
           }
         },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-admin-only": true,
         "description": "All quality profiles."
       }
     },
@@ -1760,6 +2287,18 @@
             }
           }
         },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-admin-only": true,
         "description": "One quality profile."
       }
     },
@@ -1782,6 +2321,18 @@
             }
           }
         },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-admin-only": true,
         "description": "Downloads in progress in the download client, with progress and the game each belongs to."
       }
     },
@@ -1828,6 +2379,18 @@
             }
           }
         },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-admin-only": true,
         "description": "Remove a download from the client. `delete_files=true` also deletes what it downloaded."
       }
     },
@@ -1914,6 +2477,17 @@
             }
           }
         },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
         "description": "Search the library by title, and with `include_metadata=true` the metadata sources too, in one list."
       }
     },
@@ -1963,6 +2537,18 @@
             }
           }
         },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-admin-only": true,
         "description": "Files that went missing or changed size, found by the library audit."
       }
     },
@@ -1989,6 +2575,18 @@
             }
           }
         },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-admin-only": true,
         "description": "The No-Intro and Redump dat files loaded, with how many games each holds."
       }
     },
@@ -2042,6 +2640,18 @@
             }
           }
         },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-admin-only": true,
         "description": "Each background job (queue watcher, grab sweep, discovery, rescan, backup, ...) with its interval, last run, next run and last result."
       }
     },
@@ -2085,7 +2695,19 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-admin-only": true
       }
     },
     "/api/system/version": {
@@ -2107,6 +2729,17 @@
             }
           }
         },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
         "description": "The running version."
       }
     },
@@ -2168,6 +2801,17 @@
             }
           }
         },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
         "description": "Monitored games that have no file yet. Paged with `limit` / `offset`."
       }
     },
@@ -2263,6 +2907,18 @@
             }
           }
         },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-admin-only": true,
         "description": "Trigger the action set up for webhook `name` in Settings > Integrations (for example run the grab sweep). Needs that webhook's token as `X-Webhook-Token` or `?token=`, plus the API key when sign-in is on."
       }
     },
@@ -2282,6 +2938,17 @@
             }
           }
         },
+        "security": [
+          {
+            "ApiKeyHeader": []
+          },
+          {
+            "ApiKeyQuery": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
         "tags": [
           "System"
         ],
@@ -3014,6 +3681,17 @@
             "type": "boolean",
             "title": "Monitored",
             "default": true
+          },
+          "library_folder_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Library Folder Id"
           }
         },
         "type": "object",
@@ -3219,6 +3897,17 @@
             ],
             "title": "Retroachievements Id"
           },
+          "library_folder_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Library Folder Id"
+          },
           "platform": {
             "$ref": "#/components/schemas/PlatformOut"
           },
@@ -3235,6 +3924,16 @@
             },
             "type": "array",
             "title": "Grabs"
+          },
+          "library_folder": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LibraryFolderRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -3448,6 +4147,17 @@
               }
             ],
             "title": "Retroachievements Id"
+          },
+          "library_folder_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Library Folder Id"
           }
         },
         "type": "object",
@@ -3492,7 +4202,8 @@
           "title": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 255
               },
               {
                 "type": "null"
@@ -3503,7 +4214,8 @@
           "publisher": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 255
               },
               {
                 "type": "null"
@@ -3514,7 +4226,8 @@
           "developer": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 255
               },
               {
                 "type": "null"
@@ -3525,7 +4238,8 @@
           "cover_url": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 512
               },
               {
                 "type": "null"
@@ -3536,7 +4250,8 @@
           "description": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 100000
               },
               {
                 "type": "null"
@@ -3554,6 +4269,17 @@
               }
             ],
             "title": "Retroachievements Id"
+          },
+          "library_folder_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Library Folder Id"
           }
         },
         "type": "object",
@@ -4046,6 +4772,24 @@
         ],
         "title": "IndexerStatusOut"
       },
+      "LibraryFolderRef": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "LibraryFolderRef"
+      },
       "LibraryScanRequest": {
         "properties": {
           "systems": {
@@ -4248,6 +4992,17 @@
               }
             ],
             "title": "Launch Command"
+          },
+          "library_folder_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Library Folder Id"
           }
         },
         "type": "object",
@@ -4339,6 +5094,17 @@
               }
             ],
             "title": "Launch Command"
+          },
+          "library_folder_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Library Folder Id"
           },
           "game_count": {
             "type": "integer",
@@ -4625,6 +5391,39 @@
           "local_bypass": {
             "type": "boolean",
             "title": "Local Bypass",
+            "default": false
+          },
+          "user": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User"
+          },
+          "name_required": {
+            "type": "boolean",
+            "title": "Name Required",
+            "default": false
+          },
+          "reset_for": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reset For"
+          },
+          "bypass_warning": {
+            "type": "boolean",
+            "title": "Bypass Warning",
             "default": false
           }
         },

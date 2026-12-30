@@ -10,10 +10,20 @@
  * Bumping CACHE_VERSION invalidates everything on the next activation.
  */
 
-const CACHE_VERSION = "v2";
+const CACHE_VERSION = "v4";
+// The URL base ("/arcadarr" behind a proxy sub-path, "" at the root),
+// read from where this worker was registered.
+const BASE = new URL(self.registration.scope).pathname.replace(/\/$/, "");
 const SHELL_CACHE = `arcadarr-shell-${CACHE_VERSION}`;
 const ASSET_CACHE = `arcadarr-assets-${CACHE_VERSION}`;
-const SHELL_URLS = ["/", "/favicon.svg", "/manifest.webmanifest"];
+const SHELL = `${BASE}/`;
+const SHELL_URLS = [
+  SHELL,
+  `${BASE}/favicon.svg`,
+  `${BASE}/manifest.webmanifest`,
+  `${BASE}/icons/icon-light.svg`,
+  `${BASE}/icons/icon-dark.svg`,
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -43,12 +53,12 @@ self.addEventListener("fetch", (event) => {
 
   // Never intercept the API. Auth headers, websockets, and live data
   // do not survive caching.
-  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/ws/")) {
+  if (url.pathname.startsWith(`${BASE}/api/`) || url.pathname.startsWith(`${BASE}/ws/`)) {
     return;
   }
 
   // Asset bundles: stale-while-revalidate.
-  if (url.pathname.startsWith("/assets/")) {
+  if (url.pathname.startsWith(`${BASE}/assets/`)) {
     event.respondWith(staleWhileRevalidate(request));
     return;
   }
@@ -76,12 +86,12 @@ async function navigationStrategy(request) {
   const cache = await caches.open(SHELL_CACHE);
   try {
     const fresh = await fetch(request);
-    if (fresh && fresh.ok) cache.put("/", fresh.clone());
+    if (fresh && fresh.ok) cache.put(SHELL, fresh.clone());
     return fresh;
   } catch (_) {
     return (
       (await cache.match(request)) ||
-      (await cache.match("/")) ||
+      (await cache.match(SHELL)) ||
       Response.error()
     );
   }

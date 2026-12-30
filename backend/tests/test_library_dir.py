@@ -78,9 +78,58 @@ def test_health_reports_the_library(client, monkeypatch):
     assert check["ok"] is True
     monkeypatch.setattr(config.settings, "library_dir", None)
     body = client.get("/api/system/health").json()
-    assert body["checks"]["library"]["ok"] is False
-    # Arcadarr works without a library, so it isn't "degraded" for that.
+    # Arcadarr works without a library (files stay where they land).
+    assert body["checks"]["library"]["ok"] is True
     assert body["status"] == "ok"
+
+
+def _read_only(monkeypatch, tmp_path):
+    lib = tmp_path / "ro-lib"
+    lib.mkdir()
+    monkeypatch.setattr(config.settings, "library_dir", lib)
+    monkeypatch.setattr(library_dir.os, "access", lambda *a, **k: False)
+
+
+def test_read_only_library_fails_when_arcadarr_files_imports(client, monkeypatch, tmp_path):
+    _read_only(monkeypatch, tmp_path)
+    body = client.get("/api/system/health").json()
+    assert body["checks"]["library"]["ok"] is False
+    assert "can't write" in body["checks"]["library"]["message"]
+    assert body["status"] == "degraded"
+
+
+def test_read_only_in_place_library_is_ok(client, monkeypatch, tmp_path):
+    _read_only(monkeypatch, tmp_path)
+    runtime_config.set_value(library_dir.ORGANIZE_KEY, "false")
+    body = client.get("/api/system/health").json()
+    check = body["checks"]["library"]
+    assert check["ok"] is True and check["read_only"] is True
+    assert check["message"] == "Read-only (in-place library)."
+    assert body["status"] == "ok"
+
+
+def test_missing_library_folder_fails(client, monkeypatch, tmp_path):
+    monkeypatch.setattr(config.settings, "library_dir", tmp_path / "gone")
+    body = client.get("/api/system/health").json()
+    assert body["checks"]["library"]["ok"] is False
+    assert body["status"] == "degraded"
+
+
+def test_in_place_library_leaves_imports_where_they_land(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    from arcadarr.services import import_pipeline
+
+    monkeypatch.setattr(config.settings, "library_dir", tmp_path / "in-place-lib")
+    runtime_config.set_value(library_dir.ORGANIZE_KEY, "false")
+    src = tmp_path / "dl" / "game.sfc"
+    src.parent.mkdir()
+    src.write_bytes(b"rom")
+    res = import_pipeline._organise(
+        None, src, game=SimpleNamespace(), platform=SimpleNamespace(), edition=SimpleNamespace()
+    )
+    assert res.method == "in-place" and res.target == src
+    assert not (tmp_path / "in-place-lib").exists()
 
 
 def test_docker_image_sets_the_library_folder():

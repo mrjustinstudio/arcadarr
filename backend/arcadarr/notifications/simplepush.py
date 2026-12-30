@@ -11,6 +11,7 @@ from typing import Any
 import httpx
 
 from .. import runtime_config
+from ..words import tr
 from .base import event_title, render_default_text, test_send
 
 KEY_KEY = "notifications.simplepush.key"
@@ -46,7 +47,7 @@ class SimplepushChannel:
             res.raise_for_status()
             data = res.json() if res.content else {}
         if data.get("status") not in (None, "OK"):
-            raise httpx.HTTPError(f"Simplepush: {data.get('message', data.get('status'))}")
+            raise httpx.HTTPError(tr("Simplepush: {value}", value=data.get("message", data.get("status"))))
         return True
 
     def test(self) -> tuple[bool, str]:

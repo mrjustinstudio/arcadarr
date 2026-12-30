@@ -16,6 +16,7 @@ from typing import Any
 import httpx
 
 from .. import runtime_config
+from ..words import tr
 from .base import DownloadJob
 from .torrentfile import looks_like_torrent, torrent_info_hash
 
@@ -141,13 +142,13 @@ class QBittorrentClient:
     def test_connection(self) -> tuple[bool, str]:
         try:
             res = self._request("GET", "/api/v2/app/version")
-            return True, f"Connected to qBittorrent {res.text.strip()}."
+            return True, tr("Connected to qBittorrent {value}.", value=res.text.strip())
         except httpx.HTTPStatusError as e:
-            return False, f"HTTP {e.response.status_code} from qBittorrent."
+            return False, tr("HTTP {status_code} from qBittorrent.", status_code=e.response.status_code)
         except httpx.HTTPError as e:
-            return False, f"Network error: {e!s}"
+            return False, tr("Network error: {e}", e=e)
         except Exception as e:  # pragma: no cover
-            return False, f"Unexpected error: {e!s}"
+            return False, tr("Unexpected error: {e}", e=e)
 
     def add(self, magnet_or_url: str, *, category: str = "arcadarr") -> str | None:
         """Send a release to qBittorrent and return its info hash.

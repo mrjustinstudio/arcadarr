@@ -48,6 +48,7 @@ from urllib.parse import quote_plus, urlencode, urljoin
 import httpx
 import yaml
 
+from ..words import tr
 from .prowlarr import Release
 
 
@@ -79,27 +80,27 @@ def parse_definition(text: str, *, path: str | None = None) -> CardigannDefiniti
     schema problems."""
     data = yaml.safe_load(text)
     if not isinstance(data, dict):
-        raise ValueError("Cardigann definition must be a YAML mapping at the top level.")
+        raise ValueError(tr("Cardigann definition must be a YAML mapping at the top level."))
 
     missing = REQUIRED_TOP_LEVEL - data.keys()
     if missing:
-        raise ValueError(f"Missing required keys: {sorted(missing)}")
+        raise ValueError(tr("Missing required keys: {value}", value=sorted(missing)))
 
     links = data.get("links") or []
     if not isinstance(links, list) or not links:
-        raise ValueError("'links' must be a non-empty list")
+        raise ValueError(tr("'links' must be a non-empty list"))
     base_url = str(links[0]).rstrip("/")
 
     search = data.get("search") or {}
     paths = search.get("paths") or []
     if not isinstance(paths, list) or not paths:
-        raise ValueError("'search.paths' must be a non-empty list")
+        raise ValueError(tr("'search.paths' must be a non-empty list"))
 
     fields_block = search.get("fields") or {}
     if not isinstance(fields_block, dict) or not fields_block:
-        raise ValueError("'search.fields' must be a non-empty mapping")
+        raise ValueError(tr("'search.fields' must be a non-empty mapping"))
     if "title" not in fields_block:
-        raise ValueError("'search.fields.title' is required")
+        raise ValueError(tr("'search.fields.title' is required"))
 
     return CardigannDefinition(
         id=str(data["id"]),

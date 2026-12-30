@@ -24,6 +24,8 @@ import hashlib
 import zlib
 from pathlib import Path
 
+from ..words import tr
+
 
 class PatchError(ValueError):
     """Raised when a patch file is malformed or cannot apply cleanly."""
@@ -43,7 +45,7 @@ _IPS_TERMINATOR = b"EOF"
 
 def apply_ips(source: bytes, patch: bytes) -> bytes:
     if not patch.startswith(_IPS_HEADER):
-        raise PatchError("Not an IPS patch (missing PATCH header).")
+        raise PatchError(tr("Not an IPS patch (missing PATCH header)."))
 
     out = bytearray(source)
     i = len(_IPS_HEADER)
@@ -54,21 +56,21 @@ def apply_ips(source: bytes, patch: bytes) -> bytes:
             i += 3
             break
         if i + 5 > end:
-            raise PatchError("Truncated IPS record header.")
+            raise PatchError(tr("Truncated IPS record header."))
         offset = int.from_bytes(patch[i : i + 3], "big")
         size = int.from_bytes(patch[i + 3 : i + 5], "big")
         i += 5
         if size == 0:
             # RLE
             if i + 3 > end:
-                raise PatchError("Truncated IPS RLE record.")
+                raise PatchError(tr("Truncated IPS RLE record."))
             rle_size = int.from_bytes(patch[i : i + 2], "big")
             byte = patch[i + 2]
             i += 3
             payload = bytes([byte]) * rle_size
         else:
             if i + size > end:
-                raise PatchError("Truncated IPS payload.")
+                raise PatchError(tr("Truncated IPS payload."))
             payload = patch[i : i + size]
             i += size
 
@@ -99,7 +101,7 @@ def _read_vlv(buf: bytes, idx: int) -> tuple[int, int]:
     n = len(buf)
     while True:
         if idx >= n:
-            raise PatchError("Truncated VLV in patch.")
+            raise PatchError(tr("Truncated VLV in patch."))
         x = buf[idx]
         idx += 1
         val += (x & 0x7F) << shift
@@ -112,9 +114,9 @@ def _read_vlv(buf: bytes, idx: int) -> tuple[int, int]:
 
 def apply_ups(source: bytes, patch: bytes) -> bytes:
     if not patch.startswith(_UPS_HEADER):
-        raise PatchError("Not a UPS patch (missing UPS1 header).")
+        raise PatchError(tr("Not a UPS patch (missing UPS1 header)."))
     if len(patch) < len(_UPS_HEADER) + 12:
-        raise PatchError("UPS patch too short for trailer.")
+        raise PatchError(tr("UPS patch too short for trailer."))
 
     body = patch[:-12]
     trailer = patch[-12:]
@@ -123,9 +125,9 @@ def apply_ups(source: bytes, patch: bytes) -> bytes:
     patch_crc = int.from_bytes(trailer[8:12], "little")
 
     if zlib.crc32(patch[:-4]) & 0xFFFFFFFF != patch_crc:
-        raise PatchError("UPS patch self-CRC mismatch (corrupt patch).")
+        raise PatchError(tr("UPS patch self-CRC mismatch (corrupt patch)."))
     if zlib.crc32(source) & 0xFFFFFFFF != src_crc:
-        raise PatchError("UPS source CRC mismatch (wrong source ROM).")
+        raise PatchError(tr("UPS source CRC mismatch (wrong source ROM)."))
 
     idx = len(_UPS_HEADER)
     src_size, idx = _read_vlv(body, idx)
@@ -163,7 +165,7 @@ def apply_ups(source: bytes, patch: bytes) -> bytes:
             out.extend(b"\x00" * (tgt_size - len(out)))
 
     if zlib.crc32(bytes(out)) & 0xFFFFFFFF != tgt_crc:
-        raise PatchError("UPS target CRC mismatch (apply produced wrong output).")
+        raise PatchError(tr("UPS target CRC mismatch (apply produced wrong output)."))
     return bytes(out)
 
 
@@ -183,9 +185,9 @@ _BPS_TARGET_COPY = 3
 
 def apply_bps(source: bytes, patch: bytes) -> bytes:
     if not patch.startswith(_BPS_HEADER):
-        raise PatchError("Not a BPS patch (missing BPS1 header).")
+        raise PatchError(tr("Not a BPS patch (missing BPS1 header)."))
     if len(patch) < len(_BPS_HEADER) + 12:
-        raise PatchError("BPS patch too short for trailer.")
+        raise PatchError(tr("BPS patch too short for trailer."))
 
     trailer = patch[-12:]
     src_crc = int.from_bytes(trailer[0:4], "little")
@@ -193,9 +195,9 @@ def apply_bps(source: bytes, patch: bytes) -> bytes:
     patch_crc = int.from_bytes(trailer[8:12], "little")
 
     if zlib.crc32(patch[:-4]) & 0xFFFFFFFF != patch_crc:
-        raise PatchError("BPS patch self-CRC mismatch.")
+        raise PatchError(tr("BPS patch self-CRC mismatch."))
     if zlib.crc32(source) & 0xFFFFFFFF != src_crc:
-        raise PatchError("BPS source CRC mismatch (wrong source ROM).")
+        raise PatchError(tr("BPS source CRC mismatch (wrong source ROM)."))
 
     actions_end = len(patch) - 12
     idx = len(_BPS_HEADER)
@@ -222,7 +224,7 @@ def apply_bps(source: bytes, patch: bytes) -> bytes:
                 out_pos += 1
         elif action == _BPS_TARGET_READ:
             if idx + length > actions_end:
-                raise PatchError("Truncated BPS TargetRead.")
+                raise PatchError(tr("Truncated BPS TargetRead."))
             out[out_pos : out_pos + length] = body[idx : idx + length]
             out_pos += length
             idx += length
@@ -245,10 +247,10 @@ def apply_bps(source: bytes, patch: bytes) -> bytes:
 
     if out_pos != tgt_size:
         raise PatchError(
-            f"BPS apply ended at {out_pos}, expected {tgt_size}.",
+            tr("BPS apply ended at {out_pos}, expected {tgt_size}.", out_pos=out_pos, tgt_size=tgt_size),
         )
     if zlib.crc32(bytes(out)) & 0xFFFFFFFF != tgt_crc:
-        raise PatchError("BPS target CRC mismatch (apply produced wrong output).")
+        raise PatchError(tr("BPS target CRC mismatch (apply produced wrong output)."))
     return bytes(out)
 
 
@@ -262,7 +264,7 @@ def detect_format(patch: bytes) -> str:
         return "ups"
     if patch.startswith(_BPS_HEADER):
         return "bps"
-    raise PatchError("Unknown patch format (not IPS / UPS / BPS).")
+    raise PatchError(tr("Unknown patch format (not IPS / UPS / BPS)."))
 
 
 def detect_format_by_path(path: Path) -> str:
@@ -285,7 +287,7 @@ def apply_patch(source: bytes, patch: bytes, *, fmt: str | None = None) -> bytes
         return apply_ups(source, patch)
     if fmt == "bps":
         return apply_bps(source, patch)
-    raise PatchError(f"Unsupported patch format: {fmt!r}")
+    raise PatchError(tr("Unsupported patch format: {fmt}", fmt=repr(fmt)))
 
 
 def apply_patch_file(
@@ -307,10 +309,14 @@ def apply_patch_file(
     out = apply_patch(src, pat, fmt=fmt)
     output_path.write_bytes(out)
 
-    sha1 = hashlib.sha1(out).hexdigest()
+    sha1 = hashlib.sha1(out, usedforsecurity=False).hexdigest()
     if expected_sha1 and sha1.lower() != expected_sha1.lower():
         raise PatchError(
-            f"Patched output SHA-1 {sha1} did not match expected {expected_sha1}.",
+            tr(
+                "Patched output SHA-1 {sha1} did not match expected {expected_sha1}.",
+                sha1=sha1,
+                expected_sha1=expected_sha1,
+            ),
         )
     return {
         "format": fmt,

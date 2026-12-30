@@ -218,8 +218,15 @@ def _eligible_games(s, *, cap: int, now=None, only: list[int] | None = None) -> 
         .order_by(Game.id)
     )
     if only is not None:
-        stmt = stmt.where(Game.id.in_(only))
-    games = s.scalars(stmt).all()
+        from ..batches import chunks
+
+        # A batch at a time ("search all" on a big library), then in id order.
+        games = sorted(
+            (g for part in chunks(only) for g in s.scalars(stmt.where(Game.id.in_(part))).all()),
+            key=lambda g: g.id,
+        )
+    else:
+        games = s.scalars(stmt).all()
 
     # Best edition score per game in one query (games with no edition
     # are missing and always wanted).
@@ -242,6 +249,22 @@ def _eligible_games(s, *, cap: int, now=None, only: list[int] | None = None) -> 
         profile = _resolve_profile(s, game)
         if profile is not None and best_score[game.id] < (profile.cutoff or 0):
             upgrades.append(game)
+
+    # A library folder that can't be reached starts no downloads: not for
+    # games whose files are in it (they aren't missing, just unreachable),
+    # nor for games whose new files would go there.
+    from . import library_folders
+
+    folders = library_folders.state(s)
+    if folders.offline_ids:
+
+        def reachable(game) -> bool:
+            if library_folders.target_for(s, game).id in folders.offline_ids:
+                return False
+            return not any(folders.offline_path(e.file_path) for e in game.editions)
+
+        missing = [g for g in missing if reachable(g)]
+        upgrades = [g for g in upgrades if reachable(g)]
 
     if only is not None:
         return (missing + upgrades)[:cap]
@@ -386,6 +409,17 @@ def run_grab_sweep(*, cap: int = 5, pacing_seconds: float = 1.0, game_ids: list[
                 game_id=game.id,
                 title=game.title,
                 indexer=chosen.indexer,
+            )
+            from . import notifications as _notify_grab
+
+            _notify_grab.emit(
+                "grabbed",
+                title=game.title,
+                platform=platform.slug if platform else None,
+                release=chosen.title,
+                indexer=chosen.indexer,
+                size_bytes=chosen.size_bytes,
+                client=client.name,
             )
 
         s.commit()
