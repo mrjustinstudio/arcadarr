@@ -97,6 +97,17 @@ class _Blackhole:
         tmp.replace(target)  # appear whole, so the program never reads half a file
         return target
 
+    def _finished(self, name: str) -> Path | None:
+        """Where the program puts ``name`` when it's done: strictly inside
+        the completed folder, or None. A release named ".." or with a path
+        in it must not point anywhere else."""
+        root = self.completed.resolve()
+        try:
+            path = (self.completed / name).resolve()
+        except (OSError, ValueError):
+            return None
+        return path if path != root and root in path.parents else None
+
     # ---- client surface ----
 
     def test_connection(self) -> tuple[bool, str]:
@@ -115,9 +126,9 @@ class _Blackhole:
         now = time.time()
         out: list[DownloadJob] = []
         for job_id, e in self._load().items():
-            path = self.completed / e["name"]
+            path = self._finished(e["name"])
             state, progress, size = "queued", 0.0, None
-            if path.exists():
+            if path is not None and path.exists():
                 newest, size = _newest_and_size(path)
                 if now - newest >= SETTLE_SECONDS:
                     state, progress = "completed", 1.0
@@ -130,7 +141,7 @@ class _Blackhole:
                     progress=progress,
                     state=state,
                     save_path=str(self.completed),
-                    content_path=str(path) if path.exists() else None,
+                    content_path=str(path) if path is not None and path.exists() else None,
                     size_bytes=size,
                 )
             )
@@ -147,10 +158,9 @@ class _Blackhole:
         except (OSError, ValueError):
             pass
         if delete_files:
-            target = (self.completed / e["name"]).resolve()
-            root = self.completed.resolve()
-            if target != root and root in target.parents:
-                if target.is_dir():
+            target = self._finished(e["name"])
+            if target is not None and not _holds_library(target):
+                if target.is_dir() and not target.is_symlink():
                     shutil.rmtree(target, ignore_errors=True)
                 elif target.exists():
                     target.unlink()
@@ -253,3 +263,11 @@ def _nzb_name(url: str, disposition: str) -> str:
         name = (q.get("file") or q.get("title") or [""])[0] or Path(urlparse(url).path).name
     name = re.sub(r"\.nzb$", "", name.strip(), flags=re.I)
     return _safe(name or hashlib.sha1(url.encode("utf-8")).hexdigest()[:16])
+
+
+def _holds_library(folder: Path) -> bool:
+    """``folder`` is the library folder or holds it: never removed."""
+    if settings.library_dir is None:
+        return False
+    lib = Path(settings.library_dir).resolve()
+    return lib == folder or folder in lib.parents

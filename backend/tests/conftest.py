@@ -61,6 +61,8 @@ def isolated_data_dir(tmp_path, monkeypatch):
     from arcadarr import runtime_config
 
     runtime_config.set_value("security.auth_required", "false")
+    # Chosen on purpose here: the one-time "turn sign-in back on" is done.
+    runtime_config.set_value("security.sign_in_back_on", "1")
     yield tmp_path
     db_module.reset_engine()
 

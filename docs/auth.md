@@ -11,9 +11,12 @@ admin account" screen, and until that account exists every API call
 answers 401 (only the web app's shell, `/api/system/health`, the
 sign-in endpoints and the TV link-code endpoints stay open).
 
-Installs from before 0.11 are left as they were: if sign-in was never
-turned on there, it stays off until you turn it on in
-Settings → Security.
+Sign-in stays on until an admin turns it off in Settings → Security.
+Making the admin account saves it as on.
+
+Coming from 0.11.0: the first start of 0.11.1 turns sign-in back on once.
+If you had turned it off on purpose, turn it off again in
+Settings → Security; it then stays off.
 
 ### The admin account (browser)
 

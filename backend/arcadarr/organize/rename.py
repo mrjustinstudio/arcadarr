@@ -47,7 +47,7 @@ KNOWN_TOKENS: set[str] = {
     "ext",
 }
 
-_INVALID_CHARS = re.compile(r'[<>:"|?*\x00-\x1f]')
+_INVALID_CHARS = re.compile(r'[<>:"|?*\x00-\x1f\x7f]')
 _TOKEN_PAT = re.compile(r"\{([a-z_]+)\}")
 
 
@@ -58,6 +58,10 @@ def _sanitize_component(s: str) -> str:
     out = (s or "").replace("/", " ").replace("\\", " ")
     out = _INVALID_CHARS.sub("", out)
     out = re.sub(r"\s+", " ", out).strip()
+    if out and set(out) == {"."}:
+        # "." or ".." (a title, publisher or developer from metadata) would
+        # climb out of the library folder.
+        out = "_"
     return out
 
 

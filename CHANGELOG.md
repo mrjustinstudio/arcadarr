@@ -15,7 +15,39 @@ and Cardigann indexers, 11 download clients, 20 notification channels,
 quality profiles, ROM patching, archive handling, encrypted backups, a
 setup wizard, six themes and the RetroCouch API for the Apple TV app.
 
-## [Unreleased]
+## [0.11.1] — Unreleased (beta)
+
+**Who is affected:** anyone running 0.11.0. After a restart or an update,
+0.11.0 could stop asking for sign-in, so anyone who could reach Arcadarr
+could use it. 0.11.1 also fixes four ways files could end up outside the
+folders they belong in, and blocks changes sent from other websites.
+
+**What to do:**
+1. Update to 0.11.1.
+2. Open Arcadarr in a private window and check that it asks you to sign in
+   (or, with no account yet, to create the admin account).
+
+**Sign-in is turned back on once.** The first start of 0.11.1 turns sign-in
+on for every install, because 0.11.0's "off" can't be told from yours. If
+you had turned it off on purpose, turn it off again in Settings > Security;
+it then stays off.
+
+**Don't go back to 0.11.0:** it has the same problem again.
+
+### Fixed
+- Sign-in could turn itself off at a restart. It now stays on until an
+  admin turns it off, and creating the admin account saves it as on.
+- A backup from 0.11.0 put back by hand gets sign-in turned back on at the
+  next start, the same way.
+- A game whose title, publisher or developer was only dots could be filed
+  outside the library folder. Such names are now "_", and Arcadarr refuses
+  to file anything outside the library folder.
+- A blackhole download is only looked for, and removed, inside the
+  completed folder, and a removal never takes the library folder with it.
+- Links inside a download or an unpacked archive are skipped.
+- An archive can't unpack into a folder next to its own.
+- Changes sent from another website or another app on the same server are
+  refused. Arcadarr's own pages, RetroCouch and API-key apps work as before.
 
 ### Changed
 - Releases: a tag with a hyphen (`v1.0.0-rc1`) is a pre-release. It gets

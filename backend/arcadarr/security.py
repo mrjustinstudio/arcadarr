@@ -168,6 +168,16 @@ def set_password(plaintext: str) -> None:
     from . import runtime_config
 
     runtime_config.set_value(PASSWORD_HASH_KEY, hash_password(plaintext))
+    _save_sign_in_on_if_unset()
+
+
+def _save_sign_in_on_if_unset() -> None:
+    """Making the admin account stores sign-in as on, so it's never left
+    unset. An "off" an admin chose stays."""
+    from . import runtime_config
+
+    if runtime_config.get_with_fallback(AUTH_REQUIRED_KEY) in (None, ""):
+        runtime_config.set_value(AUTH_REQUIRED_KEY, "true")
 
 
 def verify_password_setting(plaintext: str) -> bool:
@@ -280,35 +290,23 @@ def local_bypass_applies(host: str | None) -> bool:
     return is_local_bypass() and has_password() and is_local_address(host)
 
 
-def keep_existing_install_open() -> bool:
-    """Installs from before 0.11 had sign-in off unless the operator turned
-    it on. Keep them that way: when the switch was never set and the
-    install already has data, store "false" so nothing changes for them.
-    Returns True when it did."""
+SIGN_IN_BACK_ON_KEY = "security.sign_in_back_on"
+
+
+def turn_sign_in_back_on_once() -> bool:
+    """0.11.0 could save sign-in as off by itself at a restart, so a stored
+    "false" from before this can't be told from someone turning it off.
+    Turn it back on once per install; the marker keeps a later "off" chosen
+    on purpose. Returns True when it turned sign-in back on."""
     from . import runtime_config
 
-    raw = runtime_config.get_with_fallback(AUTH_REQUIRED_KEY)
-    if raw not in (None, ""):
+    if runtime_config.get_with_fallback(SIGN_IN_BACK_ON_KEY):
         return False
-    if not _has_existing_data():
-        return False
-    runtime_config.set_value(AUTH_REQUIRED_KEY, "false")
-    return True
-
-
-def _has_existing_data() -> bool:
-    from sqlalchemy import func, select
-
-    from . import runtime_config
-    from .db import SessionLocal
-    from .models import Game
-
-    if runtime_config.get_with_fallback(PASSWORD_HASH_KEY) or runtime_config.get_with_fallback(API_KEY_KEY):
-        return True
-    if runtime_config.get_with_fallback("setup.completed_at"):
-        return True
-    with SessionLocal() as s:
-        return (s.scalar(select(func.count()).select_from(Game)) or 0) > 0
+    turned = not is_auth_required()
+    if turned:
+        runtime_config.set_value(AUTH_REQUIRED_KEY, "true")
+    runtime_config.set_value(SIGN_IN_BACK_ON_KEY, "1")
+    return turned
 
 
 def set_auth_required(enabled: bool) -> None:
@@ -366,9 +364,7 @@ def reset_auth_state() -> None:
 
     Wipes the password, API key, local-address opt-out and session secret,
     and stores sign-in as required. Storing "true" (not deleting the key)
-    matters: with the key gone, the next start would take this install for
-    one from before 0.11 and turn sign-in off (see
-    keep_existing_install_open). With it set, the app goes back to the
+    keeps it explicit. With it set, the app goes back to the
     "create your admin account" screen."""
     from . import runtime_config
 

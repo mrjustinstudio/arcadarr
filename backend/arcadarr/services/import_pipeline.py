@@ -128,6 +128,15 @@ def _resolve_profile(s: Session, game: Game) -> QualityProfile | None:
 # ---------- organize ----------
 
 
+class OutsideLibrary(OSError):
+    """A rendered destination that isn't strictly inside the library folder."""
+
+
+def _inside(root: Path, path: Path) -> bool:
+    """``path`` is strictly inside ``root`` (both resolved)."""
+    return path != root and root in path.parents
+
+
 @dataclass
 class OrganizeResult:
     target: Path
@@ -150,6 +159,8 @@ def _organise(src: Path, *, game: Game, platform: Platform, edition: Edition) ->
         tokens_for(game=game, platform=platform, edition=edition, src=src),
     )
     dst = (library_dir / rel).resolve()
+    if not _inside(Path(library_dir).resolve(), dst):
+        raise OutsideLibrary(f"{rel} isn't inside the library folder")
     dst.parent.mkdir(parents=True, exist_ok=True)
 
     if dst.exists():
@@ -247,7 +258,12 @@ def import_path(
         )
         return None
 
-    organised = _organise(fp, game=game, platform=platform, edition=staged)
+    try:
+        organised = _organise(fp, game=game, platform=platform, edition=staged)
+    except OutsideLibrary as e:
+        log.warning("import refused: %s", e)
+        notify_service.emit("import_failed", title=game.title, platform=platform.slug, reason=str(e))
+        return None
     staged.file_path = str(organised.target)
     s.add(staged)
 
@@ -355,12 +371,33 @@ def import_grab(s: Session, grab: Grab, content_path: Path) -> Edition | None:
     return edition
 
 
+def _linked(path: Path, root: Path) -> bool:
+    """``path`` or a folder between it and ``root`` is a link."""
+    p = path
+    while p != root and p != p.parent:
+        if p.is_symlink():
+            return True
+        p = p.parent
+    return False
+
+
+def _holds_library(folder: Path) -> bool:
+    """``folder`` is the library folder or holds it: never removed."""
+    if settings.library_dir is None:
+        return False
+    lib, f = Path(settings.library_dir).resolve(), folder.resolve()
+    return lib == f or f in lib.parents
+
+
 def _pick_rom_file(content_path: Path, s: Session) -> Path | None:
     if not content_path.exists():
         return None
     ext_map = platform_extension_map(s)
     candidates = (
-        [content_path] if content_path.is_file() else [p for p in content_path.rglob("*") if p.is_file()]
+        [content_path]
+        if content_path.is_file()
+        # Links are skipped: one could point anywhere on the machine.
+        else [p for p in content_path.rglob("*") if p.is_file() and not _linked(p, content_path)]
     )
 
     best: tuple[int, Path] | None = None
@@ -388,7 +425,7 @@ def _pick_rom_file(content_path: Path, s: Session) -> Path | None:
 
     for archive in archive_candidates:
         target = archive.parent / f".extracted-{archive.stem}"
-        if target.exists():
+        if target.exists() and not target.is_symlink() and not _holds_library(target):
             shutil.rmtree(target, ignore_errors=True)
         result = archives.extract(archive, target)
         if not result.ok:

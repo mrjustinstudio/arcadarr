@@ -16,7 +16,11 @@ const NEVER_REDIRECT = new Set([
 async function send(method, path, body) {
   const res = await fetch(`${BASE}${path}`, {
     method,
-    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    // X-Requested-With: the server refuses a change from another site
+    // without it (Arcadarr's own pages are the same site anyway).
+    headers: body
+      ? { 'Content-Type': 'application/json', 'X-Requested-With': 'arcadarr' }
+      : { 'X-Requested-With': 'arcadarr' },
     body: body ? JSON.stringify(body) : undefined,
     credentials: 'include',
   });

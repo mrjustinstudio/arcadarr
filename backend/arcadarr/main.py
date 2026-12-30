@@ -128,9 +128,9 @@ def _box_art_on_start() -> None:
 async def lifespan(app: FastAPI):
     logbuffer.install(settings.data_dir)  # first, so startup messages reach the Logs page
     init_db()
-    if security.keep_existing_install_open():
+    if security.turn_sign_in_back_on_once():
         logging.getLogger("arcadarr").warning(
-            "Sign-in is off on this install (as before 0.11). Turn it on in Settings > Security."
+            "Sign-in was off and is now back on. To turn it off again: Settings > Security."
         )
     library_dir.apply_saved()
     seed_platforms()
@@ -183,6 +183,15 @@ def _is_page(path: str) -> bool:
     if path in API_DOC_PATHS or path.startswith("/docs/"):
         return False
     return not (path == "/api" or path.startswith("/api/") or path.startswith("/ws/") or path == "/metrics")
+
+
+def _cross_site_write(request) -> bool:
+    if request.method in ("GET", "HEAD", "OPTIONS"):
+        return False
+    site = (request.headers.get("sec-fetch-site") or "").lower()
+    if site in ("", "same-origin", "none"):
+        return False
+    return not request.headers.get("x-requested-with")
 
 
 def create_app() -> FastAPI:
@@ -266,6 +275,25 @@ def create_app() -> FastAPI:
 
     app.add_middleware(AuthMiddleware)
     app.add_middleware(RateLimitMiddleware)
+
+    class CrossSiteMiddleware(BaseHTTPMiddleware):
+        """A change a browser says came from another site, or another app
+        on the same NAS (same-site), is refused unless it carries
+        X-Requested-With, which Arcadarr's pages send and another site
+        can't add (it would need CORS, which Arcadarr never allows). Apps
+        and scripts (RetroCouch, API keys) send no Sec-Fetch-Site, so they
+        aren't affected. Covers signed-in browsers and the "no sign-in on
+        local addresses" option alike."""
+
+        async def dispatch(self, request, call_next):
+            if _cross_site_write(request):
+                return JSONResponse(
+                    {"detail": "That change came from another site, so Arcadarr refused it."},
+                    status_code=403,
+                )
+            return await call_next(request)
+
+    app.add_middleware(CrossSiteMiddleware)
     app.add_middleware(SecurityHeadersMiddleware)
     app.add_middleware(AccessLogMiddleware)
     # Outermost: decides which address each request came from before

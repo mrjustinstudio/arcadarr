@@ -9,7 +9,7 @@ through a polished web UI.
 The name is a nod to the *arr ecosystem's pirate heritage — "arr" is pirate
 speak — combined with "arcade".
 
-> **Status:** 0.11.0 beta, the first public release. Expect rough edges and
+> **Status:** 0.11.1 beta (0.11.0 was the first public release). Expect rough edges and
 > say so in [GitHub issues](https://github.com/mrjustinstudio/arcadarr/issues).
 > Multi-arch Docker image (amd64 + arm64), Helm chart, and Umbrel / CasaOS /
 > Unraid templates.

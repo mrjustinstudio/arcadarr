@@ -1,6 +1,6 @@
 """Sign-in on by default: the first-run admin account, the local-address
 opt-out, API docs behind sign-in, the API key only for signed-in callers,
-and installs from before 0.11 left as they were."""
+and sign-in staying on over restarts."""
 
 from __future__ import annotations
 
@@ -188,37 +188,102 @@ def test_local_bypass_does_nothing_during_setup(isolated_data_dir):
         assert c.get("/api/games").status_code == 401
 
 
-# ---------- installs from before 0.11 ----------
+# ---------- sign-in stays on over restarts ----------
 
 
-def test_existing_install_keeps_signin_off(isolated_data_dir, session, sample_platform):
+def _start():
+    from arcadarr.main import create_app
+
+    return TestClient(create_app())
+
+
+def _new_install():
+    """As a new install looks: nothing stored about sign-in."""
+    runtime_config.delete(security.AUTH_REQUIRED_KEY)
+    runtime_config.delete(security.SIGN_IN_BACK_ON_KEY)
+
+
+def test_set_up_then_restart_still_needs_signin(isolated_data_dir):
+    _new_install()
+    with _start() as c:
+        assert c.get("/api/games").status_code == 401
+        assert c.post("/api/security/password", json={"new_password": "correct horse"}).status_code == 200
+    assert runtime_config.get_with_fallback(security.AUTH_REQUIRED_KEY) == "true"
+    with _start() as c:  # the restart
+        assert c.get("/api/games").status_code == 401
+        assert c.get("/api/security/status").json()["auth_required"] is True
+
+
+def test_restart_before_setup_still_needs_signin(isolated_data_dir, session, sample_platform):
     from arcadarr.models import Game
 
+    _new_install()
     session.add(Game(title="Existing", slug="existing", platform_id=sample_platform.id))
     session.commit()
-    runtime_config.delete(security.AUTH_REQUIRED_KEY)
-    assert security.keep_existing_install_open() is True
-    assert security.is_auth_required() is False
+    with _start():
+        pass
+    with _start() as c:
+        assert c.get("/api/games").status_code == 401
+        assert c.get("/api/security/status").json()["setup_required"] is True
 
 
-def test_existing_install_with_signin_on_is_unchanged(isolated_data_dir):
+def test_off_saved_by_0_11_0_is_turned_back_on(isolated_data_dir):
+    security.set_password("correct horse")
+    runtime_config.set_value(security.AUTH_REQUIRED_KEY, "false")  # what 0.11.0 stored
+    runtime_config.delete(security.SIGN_IN_BACK_ON_KEY)
+    with _start() as c:  # the first start after the update
+        assert c.get("/api/games").status_code == 401
+        status = c.get("/api/security/status").json()
+        assert status["auth_required"] is True and status["setup_required"] is False
+
+
+def test_off_without_an_account_gets_the_first_run_page(isolated_data_dir):
+    runtime_config.set_value(security.AUTH_REQUIRED_KEY, "false")
+    runtime_config.delete(security.SIGN_IN_BACK_ON_KEY)
+    with _start() as c:
+        assert c.get("/api/games").status_code == 401
+        assert c.get("/api/security/status").json()["setup_required"] is True
+
+
+def test_turned_off_on_purpose_after_the_update_stays_off(isolated_data_dir):
+    security.set_password("correct horse")
+    runtime_config.delete(security.SIGN_IN_BACK_ON_KEY)
+    with _start():
+        pass  # the update's first start
+    security.set_auth_required(False)  # the owner chooses off
+    with _start() as c:
+        assert c.get("/api/games").status_code == 200
+    with _start() as c:
+        assert c.get("/api/games").status_code == 200
+
+
+def test_on_stays_on_and_the_marker_is_set_once(isolated_data_dir):
     security.set_password("correct horse")
     security.set_auth_required(True)
-    assert security.keep_existing_install_open() is False
-    assert security.is_auth_required() is True
-
-
-def test_existing_install_with_a_password_but_switch_unset(isolated_data_dir):
-    runtime_config.delete(security.AUTH_REQUIRED_KEY)
-    security.set_password("correct horse")
-    assert security.keep_existing_install_open() is True
+    runtime_config.delete(security.SIGN_IN_BACK_ON_KEY)
+    assert security.turn_sign_in_back_on_once() is False
+    assert runtime_config.get_with_fallback(security.AUTH_REQUIRED_KEY) == "true"
+    assert runtime_config.get_with_fallback(security.SIGN_IN_BACK_ON_KEY) == "1"
+    security.set_auth_required(False)
+    assert security.turn_sign_in_back_on_once() is False
     assert security.is_auth_required() is False
 
 
-def test_fresh_install_is_not_opened_at_start(fresh):
-    # The fixture's start ran keep_existing_install_open: nothing to keep.
-    assert runtime_config.get_with_fallback(security.AUTH_REQUIRED_KEY) is None
-    assert security.is_auth_required() is True
+def test_changing_the_password_doesnt_turn_sign_in_on(isolated_data_dir):
+    security.set_password("correct horse")
+    security.set_auth_required(False)
+    security.set_password("another horse")
+    assert security.is_auth_required() is False
+
+
+def test_the_owners_cookie_works_after_the_update(isolated_data_dir):
+    security.set_password("correct horse")
+    runtime_config.set_value(security.AUTH_REQUIRED_KEY, "true")
+    runtime_config.delete(security.SIGN_IN_BACK_ON_KEY)
+    old = security.issue_session_cookie()  # signed in before the update
+    with _start() as c:
+        c.cookies.set(security.SESSION_COOKIE, old)
+        assert c.get("/api/games").status_code == 200
 
 
 def test_reset_auth_then_restart_keeps_signin_on(isolated_data_dir, session, sample_platform):

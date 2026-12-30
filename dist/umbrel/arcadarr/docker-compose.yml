@@ -7,7 +7,7 @@ services:
       APP_PORT: 6502
 
   web:
-    image: ghcr.io/mrjustinstudio/arcadarr:v0.11.0@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    image: ghcr.io/mrjustinstudio/arcadarr:v0.11.1@sha256:0000000000000000000000000000000000000000000000000000000000000000
     restart: on-failure
     stop_grace_period: 1m
     environment:

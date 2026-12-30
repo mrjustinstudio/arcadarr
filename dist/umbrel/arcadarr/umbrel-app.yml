@@ -2,7 +2,7 @@ manifestVersion: 1
 id: arcadarr
 category: media
 name: Arcadarr
-version: "0.11.0"
+version: "0.11.1"
 tagline: ROM library manager for retro games
 description: >-
   *arr-style ROM library manager. Monitors wanted titles, sources ROMs from

@@ -65,6 +65,13 @@ def detect_format(path: Path) -> str | None:
     return None
 
 
+def _outside(target: Path, resolved: Path) -> bool:
+    """An entry that would land anywhere but strictly inside ``target``. A
+    plain prefix check let ``../.extracted-ab/x`` past ``.extracted-a``."""
+    root = target.resolve()
+    return resolved == root or root not in resolved.parents
+
+
 # ---------- Native ----------
 
 
@@ -74,7 +81,7 @@ def _extract_zip(path: Path, target: Path) -> ExtractResult:
             # Reject path traversal — never trust archive entry names.
             for name in zf.namelist():
                 resolved = (target / name).resolve()
-                if not str(resolved).startswith(str(target.resolve())):
+                if _outside(target, resolved):
                     return ExtractResult(
                         ok=False,
                         format="zip",
@@ -91,7 +98,7 @@ def _extract_tar(path: Path, target: Path) -> ExtractResult:
         with tarfile.open(path) as tf:
             for member in tf.getmembers():
                 resolved = (target / member.name).resolve()
-                if not str(resolved).startswith(str(target.resolve())):
+                if _outside(target, resolved):
                     return ExtractResult(
                         ok=False,
                         format="tar",
@@ -118,6 +125,11 @@ def _extract_7z(path: Path, target: Path) -> ExtractResult:
         )
     try:
         with py7zr.SevenZipFile(path, "r") as sz:
+            for name in sz.getnames():
+                if _outside(target, (target / name).resolve()):
+                    return ExtractResult(
+                        ok=False, format="7z", error=f"Refusing to extract unsafe entry {name!r}."
+                    )
             sz.extractall(path=target)
     except Exception as e:  # py7zr raises a variety; treat all the same
         return ExtractResult(ok=False, format="7z", error=f"Bad 7z: {e}")
@@ -143,7 +155,7 @@ def _extract_rar(path: Path, target: Path) -> ExtractResult:
         with rarfile.RarFile(path) as rf:
             for name in rf.namelist():
                 resolved = (target / name).resolve()
-                if not str(resolved).startswith(str(target.resolve())):
+                if _outside(target, resolved):
                     return ExtractResult(
                         ok=False,
                         format="rar",
@@ -219,7 +231,8 @@ def extract(path: Path, target_dir: Path) -> ExtractResult:
 
 
 def _result(target: Path, fmt: str) -> ExtractResult:
-    files = [p for p in target.rglob("*") if p.is_file()]
+    # Links an archive made are left out: one could point anywhere.
+    files = [p for p in target.rglob("*") if p.is_file() and not p.is_symlink()]
     return ExtractResult(ok=True, target_dir=target, files=files, format=fmt)
 
 
