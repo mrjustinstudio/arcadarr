@@ -207,7 +207,13 @@ def list_companions(game_id: int, s: Session = Depends(_session)) -> list[Compan
     return [CompanionOut.model_validate(r, from_attributes=True) for r in rows]
 
 
-@router.post("/api/games/{game_id}/companions", response_model=CompanionOut, status_code=201)
+# The file's own limit (MAX_BYTES) answers first, in its own words.
+@router.post(
+    "/api/games/{game_id}/companions",
+    response_model=CompanionOut,
+    status_code=201,
+    max_body_size=MAX_BYTES + 1024 * 1024,
+)
 async def upload_companion(
     game_id: int,
     kind: Literal["save", "savestate", "cheat", "patch", "manual", "other"],
@@ -296,7 +302,12 @@ def list_artwork(game_id: int, s: Session = Depends(_session)) -> list[ArtworkOu
     return [ArtworkOut.model_validate(r, from_attributes=True) for r in rows]
 
 
-@router.post("/api/games/{game_id}/artwork", response_model=ArtworkOut, status_code=201)
+@router.post(
+    "/api/games/{game_id}/artwork",
+    response_model=ArtworkOut,
+    status_code=201,
+    max_body_size=MAX_BYTES + 1024 * 1024,
+)
 async def upload_artwork(
     game_id: int,
     kind: Literal[

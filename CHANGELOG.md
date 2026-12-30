@@ -15,12 +15,14 @@ and Cardigann indexers, 11 download clients, 20 notification channels,
 quality profiles, ROM patching, archive handling, encrypted backups, a
 setup wizard, six themes and the RetroCouch API for the Apple TV app.
 
-## [0.11.1] — Unreleased (beta)
+## [0.11.1] — 2026-12-30
 
 **Who is affected:** anyone running 0.11.0. After a restart or an update,
 0.11.0 could stop asking for sign-in, so anyone who could reach Arcadarr
-could use it. 0.11.1 also fixes four ways files could end up outside the
-folders they belong in, and blocks changes sent from other websites.
+could use it. And anyone who could reach it, even without signing in,
+could send huge requests until it ran out of memory and stopped. 0.11.1
+also fixes four ways files could end up outside the folders they belong
+in, and blocks changes sent from other websites.
 
 **What to do:**
 1. Update to 0.11.1.
@@ -49,6 +51,11 @@ it then stays off.
 - An archive can't unpack into a folder next to its own.
 - Changes sent from another website or another app on the same server are
   refused. Arcadarr's own pages, RetroCouch and API-key apps work as before.
+- Arcadarr read a request of any size, even before sign-in, and kept it
+  in memory. Now it reads at most 1 MB (413 past it). Uploads keep their
+  own limits, just above each route's own check: RetroCouch saves, companion
+  files and artwork (16 MB), covers (8 MB) and dat files (200 MB, newly
+  checked). Routes that take a whole library's list are allowed 8 to 32 MB.
 
 ### Changed
 - Releases: a tag with a hyphen (`v1.0.0-rc1`) is a pre-release. It gets

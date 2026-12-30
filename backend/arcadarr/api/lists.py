@@ -334,7 +334,11 @@ def _apply_import(
     )
 
 
-@router.post("/import", response_model=ImportResult)
+# A whole library's list (export, then import elsewhere).
+IMPORT_MAX_BYTES = 32 * 1024 * 1024
+
+
+@router.post("/import", response_model=ImportResult, max_body_size=IMPORT_MAX_BYTES)
 def import_list(
     payload: ImportRequest,
     s: Session = Depends(_session),
@@ -350,7 +354,7 @@ class CsvImportRequest(BaseModel):
     dry_run: bool = False
 
 
-@router.post("/import-csv", response_model=ImportResult)
+@router.post("/import-csv", response_model=ImportResult, max_body_size=IMPORT_MAX_BYTES)
 def import_csv(
     payload: CsvImportRequest,
     s: Session = Depends(_session),

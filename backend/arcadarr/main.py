@@ -194,11 +194,22 @@ def _cross_site_write(request) -> bool:
     return not request.headers.get("x-requested-with")
 
 
+# No request body is read past this, signed in or not: without a limit,
+# anyone who can reach Arcadarr could send one of any size, before signing
+# in, and it would be kept in memory. Bigger ones get 413. Everything but
+# the uploads and a few whole-list routes is a few KB; those set their own
+# limit on the route, just above the route's own check so its own words
+# answer first (extras, games, system, couch, collections, import_files,
+# lists).
+MAX_BODY = 1024 * 1024
+
+
 def create_app() -> FastAPI:
     app = FastAPI(
         title="Arcadarr",
         version=__version__,
         lifespan=lifespan,
+        max_body_size=MAX_BODY,
     )
 
     from starlette.middleware.base import BaseHTTPMiddleware

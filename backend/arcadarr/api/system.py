@@ -160,7 +160,11 @@ def run_dat_fetcher_now() -> dict:
     return run_dat_fetcher()
 
 
-@router.post("/dats/upload", response_model=list[DatInfo])
+# The dat's own limit (MAX_DAT_BYTES) answers first, in its own words.
+MAX_DAT_BYTES = 200 * 1024 * 1024  # as the dat fetcher's limit
+
+
+@router.post("/dats/upload", response_model=list[DatInfo], max_body_size=MAX_DAT_BYTES + 1024 * 1024)
 async def upload_dat(file: UploadFile = File(...)) -> list[DatInfo]:
     """Accept a single .dat / .xml file and drop it into the dats dir
     alongside whatever's already there. Source classification still
@@ -173,9 +177,13 @@ async def upload_dat(file: UploadFile = File(...)) -> list[DatInfo]:
         )
     settings.dats_dir.mkdir(parents=True, exist_ok=True)
     target = settings.dats_dir / file.filename
-    body = await file.read()
+    body = await file.read(MAX_DAT_BYTES + 1)
     if not body:
         raise HTTPException(status_code=400, detail="Empty file.")
+    if len(body) > MAX_DAT_BYTES:
+        raise HTTPException(
+            status_code=413, detail="That file is bigger than 200 MB, too big to be a dat file."
+        )
     target.write_bytes(body)
     verification.load_all_dats(settings.dats_dir)
     return list_dats()

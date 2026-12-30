@@ -95,7 +95,8 @@ def scan(
     return candidates
 
 
-@router.post("/run")
+# Up to SCAN_MAX_FILES candidates, each with its path.
+@router.post("/run", max_body_size=8 * 1024 * 1024)
 def run(
     payload: ImportRunRequest = Body(...),
     s: Session = Depends(_session),

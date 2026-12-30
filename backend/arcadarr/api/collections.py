@@ -146,7 +146,8 @@ class GameMembership(BaseModel):
     game_ids: list[int]
 
 
-@router.post("/{cid}/games")
+# The ids of a whole big library.
+@router.post("/{cid}/games", max_body_size=8 * 1024 * 1024)
 def add_games(cid: int, payload: GameMembership, s: Session = Depends(_session)) -> dict:
     row = s.get(Collection, cid)
     if row is None:

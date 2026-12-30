@@ -847,7 +847,8 @@ def list_saves(pid: int, gid: int, s: Session = Depends(_session)) -> list[dict]
     return [_save_out(r) for r in rows]
 
 
-@router.put("/profiles/{pid}/games/{gid}/saves/{kind}/{slot}")
+# The save's own limit (MAX_SAVE_BYTES) answers first, in its own words.
+@router.put("/profiles/{pid}/games/{gid}/saves/{kind}/{slot}", max_body_size=MAX_SAVE_BYTES + 1024 * 1024)
 async def put_save(pid: int, gid: int, kind: str, slot: int, request: Request) -> dict:
     """Raw body, at most 16 MB. ``X-Screenshot`` may carry a base64 PNG."""
     _check_slot(kind, slot)

@@ -121,6 +121,10 @@ recovery.
 
 See `auth.md` for the full surface.
 
+No request body over 1 MB is read, signed in or not (`main.MAX_BODY`,
+413 past it). Uploads and the routes that take a whole library's list set
+their own `max_body_size` on the route, just above the route's own check.
+
 ## Settings store
 
 Flat key/value table (`Setting`). Two API rules:

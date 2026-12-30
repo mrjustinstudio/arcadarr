@@ -273,7 +273,8 @@ def get_screenshot(game_id: int) -> Response:
     )
 
 
-@router.post("/{game_id}/cover", response_model=GameOut)
+# The cover's own limit (covers.MAX_BYTES) answers first, in its own words.
+@router.post("/{game_id}/cover", response_model=GameOut, max_body_size=covers.MAX_BYTES + 1024 * 1024)
 async def upload_cover(
     game_id: int,
     file: UploadFile = File(...),
@@ -307,7 +308,8 @@ class BulkResult(BaseModel):
     ids: list[int]
 
 
-@router.post("/bulk", response_model=BulkResult)
+# The ids of a whole big library.
+@router.post("/bulk", response_model=BulkResult, max_body_size=8 * 1024 * 1024)
 def bulk_action(payload: BulkRequest, s: Session = Depends(_session)) -> BulkResult:
     if not payload.ids:
         return BulkResult(affected=0, ids=[])
