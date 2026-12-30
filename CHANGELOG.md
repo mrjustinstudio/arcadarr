@@ -41,7 +41,8 @@ it then stays off.
   next start, the same way.
 - A game whose title, publisher or developer was only dots could be filed
   outside the library folder. Such names are now "_", and Arcadarr refuses
-  to file anything outside the library folder.
+  to file anything outside the library folder. A system folder that is a
+  link to another drive works as before.
 - A blackhole download is only looked for, and removed, inside the
   completed folder, and a removal never takes the library folder with it.
 - Links inside a download or an unpacked archive are skipped.

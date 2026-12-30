@@ -133,7 +133,7 @@ class OutsideLibrary(OSError):
 
 
 def _inside(root: Path, path: Path) -> bool:
-    """``path`` is strictly inside ``root`` (both resolved)."""
+    """``path`` is strictly inside ``root`` (both made absolute the same way)."""
     return path != root and root in path.parents
 
 
@@ -159,7 +159,10 @@ def _organise(src: Path, *, game: Game, platform: Platform, edition: Edition) ->
         tokens_for(game=game, platform=platform, edition=edition, src=src),
     )
     dst = (library_dir / rel).resolve()
-    if not _inside(Path(library_dir).resolve(), dst):
+    # The written path, not the resolved one: a system folder that is a
+    # link to another drive is the owner's choice. Only what the template
+    # and metadata add must stay inside (dots-only parts are "_" already).
+    if not _inside(Path(os.path.abspath(library_dir)), Path(os.path.abspath(Path(library_dir) / rel))):
         raise OutsideLibrary(f"{rel} isn't inside the library folder")
     dst.parent.mkdir(parents=True, exist_ok=True)
 

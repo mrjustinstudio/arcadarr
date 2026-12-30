@@ -70,6 +70,12 @@ def sheet_members(sheet: Path) -> list[Path]:
 
 def _relative(path: Path) -> Path:
     try:
+        # The written path first: a system folder linked to another drive
+        # keeps its place in the bin.
+        return Path(os.path.abspath(path)).relative_to(os.path.abspath(settings.library_dir))
+    except (ValueError, OSError, AttributeError, TypeError):
+        pass
+    try:
         return path.resolve().relative_to(Path(settings.library_dir).resolve())
     except (ValueError, OSError, AttributeError, TypeError):
         return Path(path.name)
