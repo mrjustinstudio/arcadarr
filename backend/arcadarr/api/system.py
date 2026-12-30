@@ -176,7 +176,8 @@ async def upload_dat(file: UploadFile = File(...)) -> list[DatInfo]:
             detail="Cover must be a .dat or .xml Logiqx file.",
         )
     settings.dats_dir.mkdir(parents=True, exist_ok=True)
-    target = settings.dats_dir / file.filename
+    # Only the name: a path in it (../) would put the file somewhere else.
+    target = settings.dats_dir / file.filename.replace("\\", "/").rsplit("/", 1)[-1]
     body = await file.read(MAX_DAT_BYTES + 1)
     if not body:
         raise HTTPException(status_code=400, detail="Empty file.")

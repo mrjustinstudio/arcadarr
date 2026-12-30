@@ -162,3 +162,15 @@ def test_changes_from_arcadarr_and_apps_still_work(client, headers):
 
 def test_reading_from_another_site_isnt_blocked_here(client):
     assert client.get("/api/system/health", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 200
+
+
+# ---- dat files ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("name", ["../outside.dat", "..\\outside.dat", "a/../../outside.dat"])
+def test_an_uploaded_dat_stays_in_the_dats_folder(client, isolated_data_dir, name):
+    """The name an upload carries was used as a path."""
+    r = client.post("/api/system/dats/upload", files={"file": (name, b"<datafile></datafile>", "text/xml")})
+    assert r.status_code == 200
+    assert not (settings.dats_dir.parent / "outside.dat").exists()
+    assert (settings.dats_dir / "outside.dat").exists()

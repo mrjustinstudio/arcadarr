@@ -21,7 +21,7 @@ setup wizard, six themes and the RetroCouch API for the Apple TV app.
 0.11.0 could stop asking for sign-in, so anyone who could reach Arcadarr
 could use it. And anyone who could reach it, even without signing in,
 could send huge requests until it ran out of memory and stopped. 0.11.1
-also fixes four ways files could end up outside the folders they belong
+also fixes five ways files could end up outside the folders they belong
 in, and blocks changes sent from other websites.
 
 **What to do:**
@@ -47,6 +47,8 @@ it then stays off.
   link to another drive works as before.
 - A blackhole download is only looked for, and removed, inside the
   completed folder, and a removal never takes the library folder with it.
+- A dat file uploaded with a path in its name could be written outside the
+  dats folder. Only the name is used now.
 - Links inside a download or an unpacked archive are skipped.
 - An archive can't unpack into a folder next to its own.
 - Changes sent from another website or another app on the same server are
