@@ -16,6 +16,10 @@ from fastapi.testclient import TestClient
 
 from arcadarr import config, db, security
 
+# The 0.11.0 file is SQLite. test_signin_default.py covers the same start on
+# PostgreSQL.
+pytestmark = pytest.mark.requires_sqlite
+
 FIXTURE = Path(__file__).parent / "fixtures" / "arcadarr-v0.11.0.db"
 
 
