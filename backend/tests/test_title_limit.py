@@ -81,3 +81,11 @@ def test_the_cli_refuses_a_title_too_long(client, capsys):
     rc = cli.dispatch(["add", LONG, "--platform", "n64", "--manual"])
     assert rc == 2
     assert str(MAX_TITLE) in capsys.readouterr().err
+
+
+def test_a_long_publisher_imported_again_is_unchanged(client):
+    entry = {"platform_slug": "n64", "title": "Same", "publisher": "P" * 400}
+    first = client.post("/api/lists/import", json={"games": [entry]}).json()
+    assert first["created"] == 1
+    again = client.post("/api/lists/import", json={"games": [entry], "update_existing": True}).json()
+    assert again["unchanged"] == 1 and again["updated"] == 0, again

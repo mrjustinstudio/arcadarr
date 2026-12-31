@@ -170,8 +170,8 @@ def test_names_that_are_compared_are_never_cut():
     and discovery compares titles: a cut one would never match again."""
     from sqlalchemy import Text
 
-    from arcadarr.models import BlocklistEntry, Game, Grab
+    from arcadarr.models import BlocklistEntry, DiscoveredCandidate, Game, Grab
 
-    compared = (Game.title, Grab.release_title, BlocklistEntry.release_title)
+    compared = (Game.title, Grab.release_title, BlocklistEntry.release_title, DiscoveredCandidate.title)
     for col in (c.property.columns[0] for c in compared):
         assert type(col.type) is Text, col

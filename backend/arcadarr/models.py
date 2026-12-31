@@ -398,7 +398,7 @@ class DiscoveredCandidate(Base):
     provider: Mapped[str] = mapped_column(String(32))
     provider_id: Mapped[str] = mapped_column(String(64))
 
-    title: Mapped[str] = mapped_column(Clipped(255))
+    title: Mapped[str] = mapped_column(Text)  # compared with the library's titles
     platform_slug: Mapped[str | None] = mapped_column(String(64), default=None)
     cover_url: Mapped[str | None] = mapped_column(Text, default=None)
     description: Mapped[str | None] = mapped_column(Text, default=None)
