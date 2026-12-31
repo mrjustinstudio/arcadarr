@@ -263,13 +263,17 @@ def put_settings(payload: SettingsPatch) -> SettingsOut:
             payload.values["server.url_base"] = url_base.normalize(payload.values["server.url_base"])
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e)) from e
+    changes = {}
     for key, value in payload.values.items():
         # Sentinel: clients echo back the mask string when leaving a secret
         # field untouched. We must not overwrite the real value with "***".
         if key in SECRET_KEYS and value == MASK:
             continue
-        if value is None or value == "":
-            runtime_config.delete(key)
-        else:
-            runtime_config.set_value(key, value)
+        changes[key] = None if value is None or value == "" else value
+    # The whole form in one transaction: all of it is saved, or none.
+    from ..db import SessionLocal
+
+    with SessionLocal() as s:
+        runtime_config.write(s, changes)
+        s.commit()
     return get_settings()

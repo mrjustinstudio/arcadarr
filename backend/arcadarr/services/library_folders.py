@@ -64,13 +64,40 @@ def path_of(folder: LibraryFolder) -> Path | None:
 
 
 def ensure_main(session: Session) -> LibraryFolder:
-    """Folder 1, made if it isn't there."""
+    """Folder 1, made if it isn't there (migration 2 and init_db make it, so
+    this is a safety net).
+
+    It's made in a short transaction of its own, not the caller's: a page
+    that only reads would otherwise hold an unsaved row, and a second
+    request making the same row would clash with it or, on Postgres, wait
+    for it for as long as the first stays open."""
     main = session.get(LibraryFolder, MAIN_ID)
     if main is None:
-        main = LibraryFolder(id=MAIN_ID, name="Main", path=None, read_only=False)
-        session.add(main)
-        session.flush()
+        make_main(session.get_bind())
+        main = session.get(LibraryFolder, MAIN_ID)
     return main
+
+
+def make_main(bind) -> None:
+    """Add folder 1 if it's missing, in its own transaction. Two at once
+    don't clash (ON CONFLICT DO NOTHING)."""
+    from ..upsert import insert
+
+    engine = getattr(bind, "engine", bind)
+    with engine.begin() as conn:
+        stmt = insert(conn, LibraryFolder).values(id=MAIN_ID, name="Main", path=None, read_only=False)
+        conn.execute(stmt.on_conflict_do_nothing(index_elements=["id"]))
+        if conn.dialect.name == "postgresql":
+            # Its own id doesn't move Postgres's counter: move it past, or the
+            # next folder added would be given id 1 again.
+            from sqlalchemy import text
+
+            conn.execute(
+                text(
+                    "SELECT setval(pg_get_serial_sequence('library_folders', 'id'), "
+                    "(SELECT MAX(id) FROM library_folders))"
+                )
+            )
 
 
 def all_folders(session: Session) -> list[LibraryFolder]:

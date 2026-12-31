@@ -436,5 +436,6 @@
   "That isn't a web address (it should look like https://example.com/...).": "Isso não é um endereço web (deveria ser algo como https://example.com/...).",
   "Give the source a shorter name.": "Dê um nome mais curto à fonte.",
   "Give the file a shorter, plain name.": "Dê ao arquivo um nome mais curto e simples.",
-  "The registry address needs fixing in Settings > Indexers: {why}": "O endereço do registro precisa ser corrigido em Configurações > Indexadores: {why}"
+  "The registry address needs fixing in Settings > Indexers: {why}": "O endereço do registro precisa ser corrigido em Configurações > Indexadores: {why}",
+  "This was changed at the same moment. Try again.": "Isso foi alterado no mesmo momento. Tente de novo."
 }

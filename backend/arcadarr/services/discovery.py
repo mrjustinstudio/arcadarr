@@ -125,36 +125,29 @@ def run_discovery(*, max_per_platform: int = 5, query: str | None = None) -> dic
     return summary
 
 
-def _upsert_discovery(s, candidate, platform_slug: str) -> DiscoveredCandidate:
-    """Insert or refresh a row keyed on (provider, provider_id). If the
-    row already exists we just stamp last_seen_at + clear ``dismissed``
-    so the operator sees it again on the next pass."""
-    existing = s.scalar(
-        select(DiscoveredCandidate)
-        .where(DiscoveredCandidate.provider == candidate.provider)
-        .where(DiscoveredCandidate.provider_id == str(candidate.provider_id))
+def _upsert_discovery(s, candidate, platform_slug: str) -> None:
+    """Insert or refresh a row keyed on (provider, provider_id): an existing
+    one gets the provider's latest content and last_seen_at, and keeps
+    ``dismissed`` (the operator's choice stands). One statement, so the loop
+    and a Run now at the same moment can't clash on a new row (upsert.py)."""
+    from ..upsert import insert
+
+    content = {
+        "title": candidate.title,
+        "platform_slug": platform_slug,
+        "cover_url": candidate.cover_url,
+        "description": candidate.description,
+        "release_date": candidate.release_date,
+    }
+    stmt = insert(s, DiscoveredCandidate).values(
+        provider=candidate.provider, provider_id=str(candidate.provider_id), **content
     )
-    if existing is not None:
-        existing.last_seen_at = _utcnow()
-        # Don't un-dismiss — operator's choice stands. Update content
-        # in case the provider revised the cover/description.
-        existing.title = candidate.title
-        existing.platform_slug = platform_slug
-        existing.cover_url = candidate.cover_url
-        existing.description = candidate.description
-        existing.release_date = candidate.release_date
-        return existing
-    row = DiscoveredCandidate(
-        provider=candidate.provider,
-        provider_id=str(candidate.provider_id),
-        title=candidate.title,
-        platform_slug=platform_slug,
-        cover_url=candidate.cover_url,
-        description=candidate.description,
-        release_date=candidate.release_date,
+    s.execute(
+        stmt.on_conflict_do_update(
+            index_elements=["provider", "provider_id"],
+            set_={**{k: getattr(stmt.excluded, k) for k in content}, "last_seen_at": _utcnow()},
+        )
     )
-    s.add(row)
-    return row
 
 
 async def discovery_loop() -> None:

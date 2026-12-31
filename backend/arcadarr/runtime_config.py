@@ -99,22 +99,40 @@ def get_with_fallback(key: str, default: Any = _MISSING) -> Any:
     return default
 
 
+def write(session, values: dict[str, Any]) -> None:
+    """Save every key in ``values`` in the caller's transaction (it commits):
+    None removes a key, anything else is stored as text. One statement per
+    kind, so two saves of the same key at once can't clash (upsert.py)."""
+    from sqlalchemy import delete as sql_delete
+
+    from .models import _utcnow
+    from .upsert import insert
+
+    now = _utcnow()
+    rows = [{"key": k, "value": str(v), "updated_at": now} for k, v in values.items() if v is not None]
+    gone = [k for k, v in values.items() if v is None]
+    if rows:
+        stmt = insert(session, Setting).values(rows)
+        session.execute(
+            stmt.on_conflict_do_update(
+                index_elements=[Setting.key],
+                set_={"value": stmt.excluded.value, "updated_at": stmt.excluded.updated_at},
+            )
+        )
+    if gone:
+        session.execute(sql_delete(Setting).where(Setting.key.in_(gone)))
+
+
 def set_value(key: str, value: Any) -> None:
-    """Upsert a key/value into the Setting table."""
-    stored = None if value is None else str(value)
+    """Save one key (None removes it)."""
     with SessionLocal() as s:
-        row = s.get(Setting, key)
-        if row is None:
-            s.add(Setting(key=key, value=stored))
-        else:
-            row.value = stored
+        write(s, {key: value})
         s.commit()
 
 
 def delete(key: str) -> None:
-    """Remove a Setting row, reverting to env defaults."""
+    """Remove a Setting row, reverting to env defaults. A plain DELETE: two
+    at once don't clash."""
     with SessionLocal() as s:
-        row = s.get(Setting, key)
-        if row is not None:
-            s.delete(row)
-            s.commit()
+        write(s, {key: None})
+        s.commit()

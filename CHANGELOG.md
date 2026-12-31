@@ -347,6 +347,15 @@ newest full release, until 0.12.0 itself.
 - The indexer registry address is checked when saved. One saved before that
   can't be used is a setting to fix in Settings > Indexers (409), not
   "couldn't reach".
+- **Saving the same setting twice at once** (a double click, or two tabs) no
+  longer gives a 500. A setting is saved in one statement, a settings form is
+  saved whole or not at all, and clearing one can't clash either. The same
+  goes for indexer health (two searches at once no longer lose a count),
+  discovered games (the loop and Run now at once), and the main library
+  folder, which is now made at start-up instead of by the first page that
+  reads the folder list. Any clash left answers 409, "This was changed at the
+  same moment. Try again.", and is logged as an error. The Schedules boxes
+  wait while a save runs. Found by ZAP.
 - Phones and touch screens: every button, the sidebar group's links in the
   menu, the Library filter, the log search and the choice box in a
   confirmation are at least 44 px tall.

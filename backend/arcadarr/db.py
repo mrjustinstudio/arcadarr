@@ -111,6 +111,10 @@ def init_db() -> None:
         _add_missing_columns(engine)
         _add_missing_indexes(engine)
         migrations.run(engine)
+        # Folder 1 always exists, so nothing that only reads ever has to make it.
+        from .services import library_folders
+
+        library_folders.make_main(engine)
     except Exception as exc:
         if backup_name is None:
             raise

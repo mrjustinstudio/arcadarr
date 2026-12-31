@@ -601,6 +601,20 @@ def create_app() -> FastAPI:
             headers={"Retry-After": "5"},
         )
 
+    # Two writes of the same new row at the same moment, where a route doesn't
+    # handle it itself: a 409 in words, and still an error in the log so it
+    # gets fixed where it happened (upsert.py).
+    from sqlalchemy.exc import IntegrityError as _Clash
+
+    @app.exception_handler(_Clash)
+    async def _clash(request, exc):
+        logging.getLogger("arcadarr").error(
+            "%s %s: two writes clashed: %s", request.method, request.url.path, exc.orig, exc_info=exc
+        )
+        return _TooBigResponse(
+            {"detail": tr("This was changed at the same moment. Try again.")}, status_code=409
+        )
+
     # FastAPI's own 422 repeats the input it turned down, which couldn't always
     # be written (a 500): see _plain_errors.
     from fastapi.exceptions import RequestValidationError

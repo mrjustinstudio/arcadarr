@@ -1820,6 +1820,8 @@ function SchedulesPane() {
   const { data: settings, refetch: refetchSettings } = useFetch('/api/settings');
   const [pending, setPending] = useState({});
   const [running, setRunning] = useState(null);
+  // A save at a time: the boxes wait while one runs (two at once clashed).
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!settings?.values) return;
@@ -1832,13 +1834,19 @@ function SchedulesPane() {
   }, [settings]);
 
   async function save(updates) {
+    if (saving) return;
     setPending((p) => ({ ...p, ...updates }));
-    await fetch('/api/settings', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ values: { ...pending, ...updates } }),
-      credentials: 'include',
-    });
+    setSaving(true);
+    try {
+      await fetch('/api/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ values: { ...pending, ...updates } }),
+        credentials: 'include',
+      });
+    } finally {
+      setSaving(false);
+    }
     refetchSettings();
     refetch();
   }
@@ -1884,6 +1892,7 @@ function SchedulesPane() {
                 <input
                   type="checkbox"
                   checked={loop.enabled}
+                  disabled={saving}
                   onChange={(e) =>
                     save({ [enabledKey]: e.target.checked ? 'true' : 'false' })
                   }
@@ -1897,6 +1906,7 @@ function SchedulesPane() {
                 <input
                   type="number"
                   defaultValue={loop.interval_seconds}
+                  disabled={saving}
                   onBlur={(e) => save({ [intervalKey]: e.target.value })}
                   className="px-2 py-1 w-24 rounded-sm surface text-sm outline-hidden"
                   style={{ color: 'var(--color-ink)' }}

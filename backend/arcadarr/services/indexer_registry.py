@@ -90,22 +90,35 @@ def list_status() -> list[IndexerStatus]:
 def _record_health(name: str, *, ok: bool, latency_ms: int, status: str) -> None:
     """Update the IndexerHealth row for ``name`` after each search."""
     try:
+        from sqlalchemy import func
+
         from ..db import SessionLocal
         from ..models import IndexerHealth, _utcnow
+        from ..upsert import insert
 
+        now = _utcnow()
+        latency = max(0, latency_ms)
+        values = {
+            "name": name,
+            "success_count": 1 if ok else 0,
+            "fail_count": 0 if ok else 1,
+            "total_latency_ms": latency,
+            "last_status": status[:255],
+            ("last_success_at" if ok else "last_fail_at"): now,
+        }
+        t = IndexerHealth.__table__
         with SessionLocal() as s:
-            row = s.get(IndexerHealth, name)
-            if row is None:
-                row = IndexerHealth(name=name)
-                s.add(row)
-            if ok:
-                row.success_count = (row.success_count or 0) + 1
-                row.last_success_at = _utcnow()
-            else:
-                row.fail_count = (row.fail_count or 0) + 1
-                row.last_fail_at = _utcnow()
-            row.total_latency_ms = (row.total_latency_ms or 0) + max(0, latency_ms)
-            row.last_status = status[:255]
+            # One statement, with the counts added in the database: two
+            # searches at once neither clash on the new row nor lose a count.
+            stmt = insert(s, IndexerHealth).values(**values)
+            moved = {
+                "success_count": func.coalesce(t.c.success_count, 0) + stmt.excluded.success_count,
+                "fail_count": func.coalesce(t.c.fail_count, 0) + stmt.excluded.fail_count,
+                "total_latency_ms": func.coalesce(t.c.total_latency_ms, 0) + stmt.excluded.total_latency_ms,
+                "last_status": stmt.excluded.last_status,
+            }
+            moved["last_success_at" if ok else "last_fail_at"] = now
+            s.execute(stmt.on_conflict_do_update(index_elements=[t.c.name], set_=moved))
             s.commit()
     except Exception:
         # Never let bookkeeping break the search itself.
