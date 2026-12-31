@@ -583,23 +583,33 @@ def create_app() -> FastAPI:
     async def _not_a_path(request, exc):
         return _TooBigResponse({"detail": str(exc)}, status_code=400)
 
-    # Another write held the database past db.LOCK_WAIT_SECONDS: busy, not
-    # broken, so a 503 that says to try again (any other database error
-    # stays a 500 and is logged as one).
-    from sqlalchemy.exc import OperationalError as _DbError
+    # The database made a request wait too long, or let go of it: another
+    # write held a lock past db.LOCK_WAIT_SECONDS, a Postgres deadlock or time
+    # limit, a lost connection, or no free connection (db.is_busy). Busy, not
+    # broken, so a 503 that says to try again; any other database error stays
+    # a 500 and is logged as one.
+    from sqlalchemy.exc import DBAPIError as _DbError
+    from sqlalchemy.exc import TimeoutError as _PoolFull
 
-    @app.exception_handler(_DbError)
+    from .db import is_busy
+
     async def _db_busy(request, exc):
-        if "database is locked" not in str(exc.orig if exc.orig is not None else exc):
+        if not is_busy(exc):
             raise exc
         logging.getLogger("arcadarr").warning(
-            "%s %s: the database was busy (another write held it)", request.method, request.url.path
+            "%s %s: the database was busy or briefly gone: %s",
+            request.method,
+            request.url.path,
+            getattr(exc, "orig", None) or exc,
         )
         return _TooBigResponse(
             {"detail": tr("Arcadarr is busy saving something else. Try again in a moment.")},
             status_code=503,
             headers={"Retry-After": "5"},
         )
+
+    app.add_exception_handler(_DbError, _db_busy)
+    app.add_exception_handler(_PoolFull, _db_busy)
 
     # Two writes of the same new row at the same moment, where a route doesn't
     # handle it itself: a 409 in words, and still an error in the log so it

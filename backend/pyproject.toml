@@ -44,6 +44,11 @@ dev = [
     "ruff>=0.17",
     "httpx>=0.29",
 ]
+# PostgreSQL instead of the built-in SQLite (ARCADARR_DATABASE_URL). The image
+# installs it; pinned like the image's other packages.
+postgres = [
+    "psycopg[binary]==3.3.11",
+]
 
 [project.scripts]
 arcadarr = "arcadarr.main:run"

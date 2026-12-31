@@ -91,7 +91,7 @@ def test_a_real_api_answer_is_not_compressed(client):
 
 def test_pip_leaves_the_image_after_installing_arcadarr():
     docker = (REPO_ROOT / "Dockerfile").read_text(encoding="utf-8")
-    run = docker.split("pip install --no-cache-dir -e /app/backend", 1)[1].split("\n\n", 1)[0]
+    run = docker.split('pip install --no-cache-dir -e "/app/backend[postgres]"', 1)[1].split("\n\n", 1)[0]
     assert "python -m pip uninstall --yes pip" in run
     assert "ensurepip/_bundled" in run and '! python -c "import pip"' in run
     assert "--upgrade pip" not in docker

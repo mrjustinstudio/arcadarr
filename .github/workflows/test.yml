@@ -42,6 +42,7 @@ permissions:
 
 jobs:
   backend:
+    timeout-minutes: 25
     runs-on: ubuntu-24.04
     defaults:
       run:
@@ -72,8 +73,11 @@ jobs:
     #
     # Not blocking for now: no release offers PostgreSQL yet (no image ships
     # its driver, and the README says so). The Postgres push, which adds the
-    # driver and makes this job pass, takes this line off again.
+    # driver and makes this job pass, takes this line off again, once the job
+    # has passed twice in a row.
     continue-on-error: true
+    # A test stuck on a lock fails the job instead of running for 6 hours.
+    timeout-minutes: 30
     runs-on: ubuntu-24.04
     defaults:
       run:
@@ -94,6 +98,10 @@ jobs:
           --health-retries 5
     env:
       ARCADARR_DATABASE_URL: postgresql+psycopg://arcadarr:arcadarr@localhost:5432/arcadarr
+      # Postgres ends a transaction left open for a minute, so a test that
+      # leaves one open fails with its name instead of making the next one
+      # wait. (The app sets its own lock_timeout and keeps this.)
+      PGOPTIONS: -c idle_in_transaction_session_timeout=60000
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -101,10 +109,13 @@ jobs:
           python-version: "3.15"
           cache: pip
           cache-dependency-path: backend/pyproject.toml
-      - run: pip install -e '.[dev]' 'psycopg[binary]'
-      - run: pytest -q
+      - run: pip install -e '.[dev,postgres]'
+      # A test still running after 5 minutes prints every thread's stack (and
+      # keeps going), so a hang shows where it is.
+      - run: pytest -q -o faulthandler_timeout=300
 
   frontend:
+    timeout-minutes: 15
     runs-on: ubuntu-24.04
     defaults:
       run:
@@ -124,6 +135,7 @@ jobs:
       - run: npm test --if-present
 
   frontend-newest:
+    timeout-minutes: 15
     name: Frontend on the newest runner (ubuntu-latest, newest Node 26)
     # A red run here means the next runner or Node breaks something: fix it
     # before moving the pins. It runs only in the public repository (free
@@ -147,6 +159,7 @@ jobs:
       - run: npm test --if-present
 
   e2e:
+    timeout-minutes: 25
     # Playwright-driven walk through the setup wizard on a fresh data
     # dir. Boots the backend serving the built frontend bundle and
     # drives :6599 with chromium. Skips screenshot captures; those
@@ -178,6 +191,7 @@ jobs:
         run: npx playwright test e2e/01-wizard.spec.js e2e/03-layout.spec.js --project=chromium
 
   docker:
+    timeout-minutes: 40
     # Builds the image the way Synology Container Manager does: with
     # Docker's classic builder (DOCKER_BUILDKIT=0), which builds every
     # stage and supports none of BuildKit's extras. A Dockerfile that
