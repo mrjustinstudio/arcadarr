@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import secrets
 import shutil
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -699,7 +700,15 @@ def _plain_errors(errors) -> list[dict]:
 # needs to recognise this server.
 # "database" is what the Docker HEALTHCHECK reads: only Arcadarr itself and
 # its own database, never a library folder, the disk or another app.
-PUBLIC_HEALTH_FIELDS = ("status", "version", "app", "couch", "server_name", "database")
+# "instance" tells a TV that two addresses (a NAS on two networks) are one
+# server: the same random value from each.
+PUBLIC_HEALTH_FIELDS = ("status", "version", "app", "couch", "server_name", "instance", "database")
+
+# Made once each time the server starts, kept in memory only: nothing from the
+# machine, a key or an address, so it says nothing but "the same running
+# server". One process serves the app (uvicorn.Server, no workers), so every
+# answer has the same one.
+INSTANCE = secrets.token_hex(8)
 
 
 def _health_caller_signed_in(request: Request) -> bool:
@@ -759,6 +768,7 @@ def _health_payload() -> dict:
         "app": "arcadarr",
         "couch": True,
         "server_name": name,
+        "instance": INSTANCE,
         "version": __version__,
         "checks": {
             "db_write": {"ok": db_ok, "error": db_error},

@@ -10,7 +10,7 @@ The name is a nod to the *arr ecosystem's pirate heritage — "arr" is pirate
 speak — combined with "arcade".
 
 > **Status:** 0.11.1 is the current release (0.11.0 was the first public
-> release); main is 0.12.0-beta.2, the next beta. Expect rough edges and
+> release); main is 0.12.0-beta.3, the next beta. Expect rough edges and
 > say so in [GitHub issues](https://github.com/mrjustinstudio/arcadarr/issues).
 > Multi-arch Docker image (amd64 + arm64), Helm chart, and Umbrel / CasaOS /
 > Unraid templates.
@@ -206,7 +206,8 @@ and **System > Updates** shows what changed in each version. To update:
 
 On Unraid, Synology, TrueNAS or CasaOS, update the container from their
 app instead. Arcadarr backs up its database by itself before a new version
-changes it (see [docs/backup.md](docs/backup.md)).
+changes it (see [docs/backup.md](docs/backup.md)); on PostgreSQL, back it up
+with `pg_dump` first.
 
 **Which tag:** `:latest` is the newest full release. `:0` or `:0.11` stays on
 that line's newest fix, and `0.11.1` stays put. `:beta` is the newest of all,
@@ -275,7 +276,7 @@ Everything else is set in the web app. Environment variables:
 | `ARCADARR_PORT` | `6502` | Web port |
 | `ARCADARR_URL_BASE` | unset (the root) | Serve under a sub-path behind a reverse proxy, e.g. `/arcadarr`. Also in Settings > General; see [docs/auth.md](docs/auth.md#under-a-sub-path-url-base) |
 | `ARCADARR_TRUSTED_PROXIES` | `127.0.0.1` | Reverse proxies whose `X-Forwarded-For` is believed |
-| `ARCADARR_DATABASE_URL` | unset (SQLite) | Another database. PostgreSQL doesn't work yet: no release includes its driver |
+| `ARCADARR_DATABASE_URL` | unset (SQLite) | A PostgreSQL database instead, e.g. `postgresql+psycopg://arcadarr:<password>@db:5432/arcadarr`. New, and not yet run by hand on a real install; Arcadarr doesn't back it up. See [docs/migrating-to-postgres.md](docs/migrating-to-postgres.md) |
 | `ARCADARR_FEDERATION_REGISTRY_URL` | unset | A community-indexers registry to browse |
 | `ARCADARR_IN_CONTAINER` | unset (found by itself in Docker and Podman) | `true` if Arcadarr runs under something that starts it again when it stops (another container system, or a service with Restart=always). The account menu then offers Restart only, not Shut down |
 

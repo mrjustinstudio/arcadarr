@@ -83,8 +83,8 @@ These don't exist yet but live here when they do:
   cookbook for quality profiles + indexer settings.
 - [`moving-over.md`](moving-over.md) — moving over from ES-DE, LaunchBox
   or RomM, and saving your things to leave.
-- [`migrating-to-postgres.md`](migrating-to-postgres.md) — moving an
-  existing SQLite install onto `ARCADARR_DATABASE_URL`. Doesn't work yet:
-  no release includes a Postgres driver.
+- [`migrating-to-postgres.md`](migrating-to-postgres.md) — using
+  PostgreSQL: a new install, moving an existing one with `migrate-db`,
+  backing it up with `pg_dump`, and going back to SQLite.
 
 PRs welcome — see the project root's `CONTRIBUTING.md`.

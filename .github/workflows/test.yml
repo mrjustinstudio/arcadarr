@@ -71,14 +71,10 @@ jobs:
     # install; this one is the safety net for ARCADARR_DATABASE_URL
     # = postgres deployments.
     #
-    # Not blocking for now: no release offers PostgreSQL yet (no image ships
-    # its driver, and the README says so). The Postgres push, which adds the
-    # driver and makes this job pass, takes this line off again, once the job
-    # has passed twice in a row.
-    continue-on-error: true
-    # Two halves of the test files by time (scripts/test_times.json), each on
-    # its own Postgres: the tests make and drop the tables, so two can't share
-    # one. One job took 23 minutes.
+    # Blocking, like every other job: Postgres is a supported database from
+    # 0.12.0-beta.3. Two halves of the test files by time
+    # (scripts/test_times.json), each on its own Postgres: the tests make and
+    # drop the tables, so two can't share one. One job took 23 minutes.
     strategy:
       fail-fast: false
       matrix:

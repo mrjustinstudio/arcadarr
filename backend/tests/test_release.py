@@ -277,3 +277,14 @@ def test_no_step_pipes_into_a_command_that_stops_early():
             if re.search(r"\|\s*(grep\s+-[a-zA-Z]*[qm]|grep\b[^|]*>\s*/dev/null|head\b)", line):
                 bad.append(f"{wf.name}: {line.strip()}")
     assert not bad, bad
+
+
+def test_the_postgres_job_blocks_and_runs_on_releases_too():
+    """Postgres is supported from 0.12.0-beta.3: its job may no longer fail,
+    and release.yml's call of test.yml on a v* tag runs it like the rest."""
+    jobs = yaml.safe_load(
+        (Path(__file__).resolve().parents[2] / ".github/workflows/test.yml").read_text(encoding="utf-8")
+    )["jobs"]
+    job = jobs["backend-postgres"]
+    assert "continue-on-error" not in job
+    assert "if" not in job

@@ -161,6 +161,7 @@ def test_sign_in_rules_apply_under_the_prefix(isolated_data_dir, static, monkeyp
                 "app",
                 "couch",
                 "server_name",
+                "instance",
                 "database",
             }
             login = c.post("/arcadarr/api/security/login", json={"password": "correctpassword"})

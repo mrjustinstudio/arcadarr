@@ -16,6 +16,10 @@ services:
       # A read-only, in-place library (mounted :ro below)? Set this to
       # false: imports stay where they land and /library is only read.
       # ARCADARR_LIBRARY_ORGANIZE: "false"
+      # PostgreSQL instead of the built-in SQLite file (new; Arcadarr doesn't
+      # back it up, so use pg_dump). A full example with a database next to
+      # Arcadarr: docs/migrating-to-postgres.md.
+      # ARCADARR_DATABASE_URL: postgresql+psycopg://arcadarr:${POSTGRES_PASSWORD}@db:5432/arcadarr
     volumes:
       - ./data:/data
       # Point this at your ROM library root (add :ro for an in-place library).

@@ -125,3 +125,113 @@ def test_values_postgres_would_refuse_stop_the_move_first(monkeypatch):
     # on the way in (models.Clipped). A 64-bit column takes the id:
     live["game"][0]["type"] = BigInteger()
     assert cli._values_that_dont_fit(target, [Game.__table__], rows) == []
+
+
+@pytest.fixture
+def foreign_keys_on(monkeypatch):
+    """migrate-db's own target engine checks foreign keys, as Postgres
+    always does (SQLite only when asked)."""
+    import sqlalchemy
+    from sqlalchemy import event
+
+    real = sqlalchemy.create_engine
+
+    def with_foreign_keys(url, **kw):
+        eng = real(url, **kw)
+        if str(url).startswith("sqlite"):
+            event.listen(eng, "connect", lambda c, r: c.execute("PRAGMA foreign_keys=ON"))
+        return eng
+
+    monkeypatch.setattr(sqlalchemy, "create_engine", with_foreign_keys)
+    return real
+
+
+def _count(real, url, table):
+    from sqlalchemy import func, select
+
+    with real(url).connect() as c:
+        return c.scalar(select(func.count()).select_from(table))
+
+
+def test_an_empty_target_takes_the_copy_with_only_yes(client, capsys, tmp_path, sample_game, foreign_keys_on):
+    from arcadarr.models import Game
+
+    url = f"sqlite:///{tmp_path / 'empty.db'}"
+    rc, out, err = _run(capsys, ["migrate-db", "--to", url, "--yes"])
+    assert rc == 0, err
+    assert url not in out.split("Next steps:")[1]  # the address holds the password
+    assert _count(foreign_keys_on, url, Game.__table__) == 1
+
+
+def test_a_full_target_is_refused_and_left_as_it_was(client, capsys, tmp_path, sample_game, foreign_keys_on):
+    """A second run weeks after the move must not wipe the live database:
+    --yes alone refuses, names what's there, and changes nothing."""
+    from arcadarr.models import Game
+
+    url = f"sqlite:///{tmp_path / 'live.db'}"
+    assert _run(capsys, ["migrate-db", "--to", url, "--yes"])[0] == 0
+    with foreign_keys_on(url).begin() as c:
+        c.execute(Game.__table__.update().values(title="Changed on the target"))
+    rc, out, err = _run(capsys, ["migrate-db", "--to", url, "--yes"])
+    assert rc == 1
+    assert "1 game rows" in err and "Nothing was changed" in err and "--replace" in err
+    with foreign_keys_on(url).connect() as c:
+        from sqlalchemy import select
+
+        assert c.scalar(select(Game.__table__.c.title)) == "Changed on the target"
+
+
+def test_replace_empties_the_target_and_copies_twice_over(
+    client, capsys, tmp_path, sample_game, foreign_keys_on
+):
+    from arcadarr.models import Game
+
+    url = f"sqlite:///{tmp_path / 'again.db'}"
+    for _ in range(3):  # the first fills it, then --replace twice
+        rc, out, err = _run(capsys, ["migrate-db", "--to", url, "--yes", "--replace"])
+        assert rc == 0, err
+    assert _count(foreign_keys_on, url, Game.__table__) == 1
+
+
+def test_the_question_says_the_target_will_be_emptied(client, capsys, tmp_path, sample_game, monkeypatch):
+    url = f"sqlite:///{tmp_path / 'ask.db'}"
+    assert _run(capsys, ["migrate-db", "--to", url, "--yes"])[0] == 0
+    asked = []
+    monkeypatch.setattr("builtins.input", lambda q: asked.append(q) or "n")
+    rc, out, err = _run(capsys, ["migrate-db", "--to", url, "--replace"])
+    assert rc == 0 and "Nothing was changed" in out
+    assert "Empty the target (1 game rows" in asked[0]
+
+
+def test_another_apps_database_is_refused_even_with_replace(client, capsys, tmp_path, sample_game):
+    """Tables with our names but no migrations table of ours: something else's,
+    and never emptied. An SQLite file that exists counts the same."""
+    import sqlite3
+
+    path = tmp_path / "other-app.db"
+    con = sqlite3.connect(path)
+    con.execute("CREATE TABLE game (id INTEGER PRIMARY KEY, name TEXT)")
+    con.execute("INSERT INTO game (name) VALUES ('theirs')")
+    con.commit()
+    con.close()
+    rc, out, err = _run(capsys, ["migrate-db", "--to", f"sqlite:///{path}", "--yes", "--replace"])
+    assert rc == 1
+    assert "isn't an Arcadarr database: game" in err and "Nothing was changed" in err
+    con = sqlite3.connect(path)
+    assert con.execute("SELECT name FROM game").fetchall() == [("theirs",)]
+    assert [r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")] == ["game"]
+    con.close()
+
+
+def test_a_first_run_that_stopped_after_making_the_tables_can_go_on(
+    client, capsys, tmp_path, sample_game, foreign_keys_on
+):
+    """create_all finished but the migrations table didn't: our tables, empty,
+    and no migrations table. Not locked out."""
+    from arcadarr.models import Base, Game
+
+    url = f"sqlite:///{tmp_path / 'half.db'}"
+    Base.metadata.create_all(foreign_keys_on(url))
+    rc, out, err = _run(capsys, ["migrate-db", "--to", url, "--yes"])
+    assert rc == 0, err
+    assert _count(foreign_keys_on, url, Game.__table__) == 1

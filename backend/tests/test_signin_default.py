@@ -62,7 +62,7 @@ def test_health_and_the_web_app_stay_reachable(fresh):
 
 def test_open_health_shows_only_the_overall_result(fresh):
     body = fresh.get("/api/system/health").json()
-    assert set(body) == {"status", "version", "app", "couch", "server_name", "database"}
+    assert set(body) == {"status", "version", "app", "couch", "server_name", "instance", "database"}
     assert "checks" not in body
 
 

@@ -347,11 +347,6 @@ def cmd_migrate_db(args) -> int:
         shown_target = "(an address that can't be read)"
     print(f"Source: {source_url}")
     print(f"Target: {shown_target}")  # never the password
-    if not args.yes:
-        confirm = input("Proceed? [y/N] ").strip().lower()
-        if confirm not in ("y", "yes"):
-            print("Aborted.")
-            return 0
 
     try:
         from .db import ENGINE_ARGS
@@ -364,6 +359,39 @@ def cmd_migrate_db(args) -> int:
     from sqlalchemy import func, select
 
     from . import migrations
+
+    # Look at the target before changing anything in it.
+    try:
+        held = _what_the_target_holds(target_engine)
+    except Exception as e:
+        print(f"Could not reach the target database: {db_module.error_words(e)}", file=sys.stderr)
+        return 1
+    if held["foreign"]:
+        print(
+            "The target has tables with Arcadarr's names but isn't an Arcadarr database: "
+            + ", ".join(held["foreign"])
+            + ".\nIt belongs to something else. Nothing was changed. Give an empty database.",
+            file=sys.stderr,
+        )
+        return 1
+    replace = bool(getattr(args, "replace", False))
+    if held["rows"] and not replace:
+        print(
+            "The target already holds an Arcadarr database: "
+            + _counts_in_words(held["rows"])
+            + ".\nNothing was changed. To empty it and copy this one over it, run again with --replace.",
+            file=sys.stderr,
+        )
+        return 1
+    if not args.yes:
+        question = (
+            f"Empty the target ({_counts_in_words(held['rows'])}) and copy this database over it? [y/N] "
+            if held["rows"]
+            else "Copy this database to the target? [y/N] "
+        )
+        if input(question).strip().lower() not in ("y", "yes"):
+            print("Aborted. Nothing was changed.")
+            return 0
 
     # Create schema on the target.
     print("Creating schema on target…")
@@ -398,12 +426,14 @@ def cmd_migrate_db(args) -> int:
 
     summary: dict[str, int] = {}
     with _Session(target_engine) as dst:
+        # Only with --replace does the target hold rows here. Children before
+        # parents, or a foreign key refuses the delete. One transaction with
+        # the copy: a run that stops part way leaves the target as it was.
+        if held["rows"]:
+            for table in reversed(tables_in_order):
+                dst.execute(table.delete())
         for table in tables_in_order:
             rows = source_rows[table.name]
-            # Wipe target table (we expect an empty target; this just
-            # makes the operation idempotent if you re-run after
-            # interrupting).
-            dst.execute(table.delete())
             if rows:
                 dst.execute(insert(table), rows)
             summary[table.name] = len(rows)
@@ -439,10 +469,45 @@ def cmd_migrate_db(args) -> int:
         f"{sum(1 for v in summary.values() if v)} tables."
     )
     print("\nNext steps:")
-    print(f"  1. Set ARCADARR_DATABASE_URL={args.to}")
+    # Not the address itself: it holds the password.
+    print("  1. Set ARCADARR_DATABASE_URL to the address you gave --to.")
     print("  2. Restart Arcadarr.")
     print("  3. (Optional) Verify by browsing the UI; the live row counts should match.")
     return 0
+
+
+def _what_the_target_holds(engine) -> dict:
+    """What's in the target already, before anything is made there.
+    ``foreign``: tables with Arcadarr's names in a database without
+    Arcadarr's migrations table, holding rows (an empty set of them is what a
+    first run that stopped part way leaves, and may go on). ``rows``: our
+    tables that hold rows, by name, in an Arcadarr database."""
+    from sqlalchemy import func, inspect, select
+
+    from . import migrations
+    from .models import Base
+
+    ours = {t.name: t for t in [*Base.metadata.sorted_tables, migrations.schema_migrations]}
+    present = [n for n in inspect(engine).get_table_names() if n in ours]
+    rows: dict[str, int] = {}
+    with engine.connect() as conn:
+        for name in present:
+            n = conn.scalar(select(func.count()).select_from(ours[name]))
+            if n:
+                rows[name] = n
+    if rows and migrations.schema_migrations.name not in present:
+        return {"foreign": sorted(rows), "rows": {}}
+    rows.pop(migrations.schema_migrations.name, None)
+    return {"foreign": [], "rows": rows}
+
+
+def _counts_in_words(rows: dict[str, int]) -> str:
+    first = ("game", "edition", "grab", "platform", "users")
+    named = [f"{rows[t]} {t} rows" for t in first if t in rows]
+    rest = sum(v for k, v in rows.items() if k not in first)
+    if rest:
+        named.append(f"{rest} rows in other tables")
+    return ", ".join(named) or "no rows"
 
 
 _INT_RANGE = {"SMALLINT": 2**15, "INTEGER": 2**31, "BIGINT": 2**63}
@@ -678,7 +743,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--yes",
         "-y",
         action="store_true",
-        help="Skip the confirmation prompt.",
+        help="Skip the confirmation prompt. Never empties a target that holds rows.",
+    )
+    p_mig.add_argument(
+        "--replace",
+        action="store_true",
+        help="EMPTY the target first when it already holds an Arcadarr database, then copy over it.",
     )
 
     return parser
