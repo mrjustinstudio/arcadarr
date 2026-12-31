@@ -429,5 +429,12 @@
   "Arcadarr is busy saving something else. Try again in a moment.": "O Arcadarr está salvando outra coisa. Tente de novo em instantes.",
   "This game has no such copy.": "Este jogo não tem essa cópia.",
   "the address isn't a web address it can use": "o endereço não é um endereço web que ele possa usar",
-  "a setting has a character it can't send (use plain letters and numbers)": "uma configuração tem um caractere que ele não pode enviar (use letras e números simples)"
+  "a setting has a character it can't send (use plain letters and numbers)": "uma configuração tem um caractere que ele não pode enviar (use letras e números simples)",
+  "A header can only use plain letters, numbers and symbols (no accents).": "Um cabeçalho só pode usar letras, números e símbolos simples (sem acentos).",
+  "A header can't have line breaks or control characters in it.": "Um cabeçalho não pode ter quebras de linha nem caracteres de controle.",
+  "A web address can't have spaces or control characters in it.": "Um endereço web não pode ter espaços nem caracteres de controle.",
+  "That isn't a web address (it should look like https://example.com/...).": "Isso não é um endereço web (deveria ser algo como https://example.com/...).",
+  "Give the source a shorter name.": "Dê um nome mais curto à fonte.",
+  "Give the file a shorter, plain name.": "Dê ao arquivo um nome mais curto e simples.",
+  "The registry address needs fixing in Settings > Indexers: {why}": "O endereço do registro precisa ser corrigido em Configurações > Indexadores: {why}"
 }

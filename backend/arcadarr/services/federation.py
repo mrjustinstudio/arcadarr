@@ -56,9 +56,17 @@ class FederationError(RuntimeError):
     from. The message is user-safe."""
 
 
-class NoRegistry(FederationError):
-    """No registry address is set: a setting to fill in, not a registry
-    that failed to answer."""
+class RegistrySetting(FederationError):
+    """The registry address setting needs fixing: nothing was asked of a
+    registry, so it isn't one that failed to answer."""
+
+
+class NoRegistry(RegistrySetting):
+    """No registry address is set."""
+
+
+class BadRegistryAddress(ValueError):
+    """The address given isn't one a request can be sent to."""
 
 
 @dataclass
@@ -99,6 +107,13 @@ def get_registry_url() -> str:
 
 
 def set_registry_url(url: str) -> None:
+    """Save the registry address; empty clears it. BadRegistryAddress, with
+    words, for one a request can't be sent to."""
+    url = (url or "").strip()
+    if url:
+        problem = reach.address_problem(url)
+        if problem:
+            raise BadRegistryAddress(problem)
     runtime_config.set_value(REGISTRY_URL_KEY, url)
 
 
@@ -156,6 +171,12 @@ def fetch_registry(*, refresh: bool = False) -> list[RegistryEntry]:
     url = get_registry_url().strip()
     if not url:
         raise NoRegistry(tr("No registry address set. Enter one in Settings > Indexers."))
+    # One saved before addresses were checked, or set in the environment.
+    problem = reach.address_problem(url)
+    if problem:
+        raise RegistrySetting(
+            tr("The registry address needs fixing in Settings > Indexers: {why}", why=problem)
+        )
     blob = _http_get(url)
     runtime_config.set_value(LAST_FETCH_KEY, int(time.time()))
     entries = _parse_entries(blob)

@@ -263,8 +263,8 @@ export default function Games() {
           value={q}
           onChange={(e) => { setQ(e.target.value); setPage(0); }}
           placeholder={t('Filter by title…')}
-          className="px-3 text-sm rounded-md surface-2 outline-hidden w-64"
-          style={{ color: 'var(--color-ink)', minHeight: 36 }}
+          className="px-3 text-sm rounded-md surface-2 outline-hidden w-64 min-h-9"
+          style={{ color: 'var(--color-ink)' }}
           aria-label={t('Filter by title')}
         />
       </div>

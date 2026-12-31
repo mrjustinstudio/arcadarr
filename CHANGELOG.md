@@ -338,6 +338,18 @@ newest full release, until 0.12.0 itself.
   page sideways. The game drawer's file pickers can shrink too.
 - A failed quality check prints every error, warning and traceback from the
   throwaway copy's log, not only its last lines.
+- Dat sources: a name longer than a file name can be (64 characters) is
+  refused when saved, and so are an address that isn't a web address and a
+  header with accents or line breaks. A source saved before this can't stop
+  a fetch: it fails alone, with a short reason, and the rest still run. An
+  uploaded dat file's name too long to save is refused in words. Each was a
+  500. A save file's name is cut to the 255 characters its column holds.
+- The indexer registry address is checked when saved. One saved before that
+  can't be used is a setting to fix in Settings > Indexers (409), not
+  "couldn't reach".
+- Phones and touch screens: every button, the sidebar group's links in the
+  menu, the Library filter, the log search and the choice box in a
+  confirmation are at least 44 px tall.
 - Screen readers: the game drawer is a dialog named after the game (focus
   goes in, Escape closes it, focus comes back); the sign-in page has a main
   landmark and a heading; the "Setup not complete" banner is a named region.

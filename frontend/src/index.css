@@ -454,7 +454,8 @@ html[data-density="spacious"]   { font-size: 18px; }
 .menu-item:hover:not(:disabled), .menu-item:focus-visible { background: var(--color-surface-2); outline: none; }
 .menu-item:disabled { opacity: 0.45; }
 @media (max-width: 767px), (pointer: coarse) {
-  .menu-item { min-height: 44px; }
+  /* .btn's own 36 px would win over the plain button rule above. */
+  .menu-item, .btn { min-height: 44px; }
 }
 
 /* The open page inside a sidebar group (DESIGN-RULES B1.1). */

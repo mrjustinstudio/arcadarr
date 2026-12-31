@@ -7,3 +7,5 @@
 10096	INFO	(Timestamp Disclosure: numbers inside the built JavaScript that look like times)
 10027	INFO	(Suspicious Comments: words such as select or debug inside the built JavaScript; read the report when it changes)
 10111	INFO	(Authentication Request Identified: a note that a request carries a field like a user or password; it flagged a Test button, whose body is the form's typed values, admin only and never a sign-in)
+# Private IP Disclosure, on the admin's log page only: the log names the address each request came from, which the admin is there to see. Everywhere else it still fails.
+2	OUTOFSCOPE	.*/api/system/logs(/.*)?(\?.*)?$

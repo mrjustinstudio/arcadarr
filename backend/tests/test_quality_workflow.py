@@ -178,3 +178,24 @@ def test_a_failed_check_prints_every_problem_in_the_copys_log():
         and "ValueError: v" in out
         and "2 problem lines or tracebacks." in out
     )
+
+
+def test_zap_rules_only_note_and_scope_one_rule_to_the_log_page():
+    """No ZAP rule is switched off for the whole site. Private IP Disclosure
+    is out of scope on the admin's log page only, where it's expected."""
+    import re
+
+    lines = [
+        line.split("\t")
+        for line in (ROOT / ".github" / "zap" / "rules.tsv").read_text(encoding="utf-8").splitlines()
+        if line and not line.startswith("#")
+    ]
+    assert all(len(parts) == 3 for parts in lines)
+    assert {parts[1] for parts in lines} <= {"INFO", "OUTOFSCOPE"}
+    scoped = [parts for parts in lines if parts[1] == "OUTOFSCOPE"]
+    assert [p[0] for p in scoped] == ["2"]
+    pattern = re.compile(scoped[0][2])
+    assert pattern.match("http://127.0.0.1:6502/api/system/logs")
+    assert pattern.match("http://127.0.0.1:6502/api/system/logs/files?x=1")
+    assert not pattern.match("http://127.0.0.1:6502/api/system/status")
+    assert not pattern.match("http://127.0.0.1:6502/")

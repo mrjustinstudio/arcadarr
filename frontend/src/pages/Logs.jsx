@@ -185,8 +185,7 @@ export default function Logs() {
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder={t('Search the log')}
-          className="px-3 text-sm rounded-md surface-2 outline-hidden w-64"
-          style={{ minHeight: 36 }}
+          className="px-3 text-sm rounded-md surface-2 outline-hidden w-64 min-h-9"
           aria-label={t('Search the log')}
         />
       </div>

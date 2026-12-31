@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .. import runtime_config, verification
 from ..config import settings
@@ -62,10 +62,13 @@ def refresh_dats() -> list[DatInfo]:
 
 
 class DatSourceIn(BaseModel):
-    name: str
-    url: str
+    # The name becomes the file's name (dat_fetcher._safe_filename) and the
+    # column holds 64: a longer one was saved, then the fetch couldn't write
+    # or remove its file (Errno 36, Schemathesis Dec 31).
+    name: str = Field(min_length=1, max_length=64)
+    url: str = Field(min_length=1, max_length=2048)
     classification: str = "unknown"
-    auth_header: str | None = None
+    auth_header: str | None = Field(default=None, max_length=512)
     enabled: bool = True
 
 
@@ -110,12 +113,20 @@ def create_dat_source(payload: DatSourceIn) -> DatSourceOut:
 
     from ..db import SessionLocal
     from ..models import DatSource
+    from ..services import reach
 
     if payload.classification not in {"nointro", "redump", "unknown"}:
         raise HTTPException(
             status_code=400,
             detail=tr("classification must be one of nointro / redump / unknown"),
         )
+    if not payload.name.strip() or len(payload.name.encode("utf-8")) > 200:
+        raise HTTPException(status_code=400, detail=tr("Give the source a shorter name."))
+    problem = reach.address_problem(payload.url) or (
+        reach.header_problem(payload.auth_header) if payload.auth_header else None
+    )
+    if problem:
+        raise HTTPException(status_code=400, detail=problem)
     with SessionLocal() as s:
         if s.scalar(select(DatSource).where(DatSource.name == payload.name)) is not None:
             raise HTTPException(status_code=409, detail=tr("A source with that name exists."))
@@ -178,7 +189,12 @@ async def upload_dat(file: UploadFile = File(...)) -> list[DatInfo]:
         )
     settings.dats_dir.mkdir(parents=True, exist_ok=True)
     # Only the name: a path in it (../) would put the file somewhere else.
-    target = settings.dats_dir / file.filename.replace("\\", "/").rsplit("/", 1)[-1]
+    name = file.filename.replace("\\", "/").rsplit("/", 1)[-1]
+    # A file name is at most 255 bytes, and a NUL or control character can't
+    # be in one: those were 500s from the write.
+    if len(name.encode("utf-8")) > 200 or any(ord(c) < 32 for c in name):
+        raise HTTPException(status_code=400, detail=tr("Give the file a shorter, plain name."))
+    target = settings.dats_dir / name
     body = await file.read(MAX_DAT_BYTES + 1)
     if not body:
         raise HTTPException(status_code=400, detail=tr("Empty file."))

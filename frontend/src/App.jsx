@@ -152,7 +152,7 @@ function NavItems({ activityCount, systemCount = 0, folded = false, expanded = f
                   <Link
                     to={c.to}
                     aria-current={current ? 'page' : undefined}
-                    className={`flex items-center min-h-[36px] pl-11 pr-4 text-sm transition-colors ${current ? 'sidebar-child-active' : 'sidebar-link'}`}
+                    className={`flex items-center min-h-[44px] md:min-h-[36px] pl-11 pr-4 text-sm transition-colors ${current ? 'sidebar-child-active' : 'sidebar-link'}`}
                   >
                     {t(c.label)}
                   </Link>

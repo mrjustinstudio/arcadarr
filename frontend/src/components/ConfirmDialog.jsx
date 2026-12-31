@@ -95,8 +95,7 @@ function Dialog({ req }) {
             aria-label={req.title}
             value={choice}
             onChange={(e) => setChoice(e.target.value)}
-            className="w-full mb-4 px-3 rounded-md surface-2 text-sm"
-            style={{ minHeight: 36 }}
+            className="w-full mb-4 px-3 rounded-md surface-2 text-sm min-h-9"
           >
             {req.options.map((o) => (
               <option key={o.value} value={String(o.value)}>{o.label}</option>

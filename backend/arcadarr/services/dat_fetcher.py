@@ -14,6 +14,7 @@ mirror without trawling logs.
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 import time
 
@@ -26,6 +27,8 @@ from ..db import SessionLocal
 from ..models import DatSource, _utcnow
 from . import reach
 
+log = logging.getLogger(__name__)
+
 DOWNLOAD_TIMEOUT = 60.0
 MAX_BYTES = 200 * 1024 * 1024  # 200 MB upper bound; bigger dats are unusual
 
@@ -37,7 +40,7 @@ def _classification_dir(classification: str):
 
 
 def _safe_filename(name: str) -> str:
-    base = re.sub(r"[^A-Za-z0-9._-]+", "-", name).strip("-") or "source"
+    base = re.sub(r"[^A-Za-z0-9._-]+", "-", name).strip("-")[:120] or "source"
     if not base.lower().endswith((".dat", ".xml")):
         base += ".dat"
     return base
@@ -73,8 +76,12 @@ def fetch_one(source: DatSource) -> dict:
         tmp.replace(target)
         return {"ok": True, "status": "ok", "size_bytes": total, "path": str(target)}
     except (*reach.SEND_ERRORS, OSError) as e:
-        tmp.unlink(missing_ok=True)
-        return {"ok": False, "status": f"error: {e!s}"}
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass  # the same reason it failed (a name too long, a full disk)
+        why = reach.why(e) if isinstance(e, reach.SEND_ERRORS) else (e.strerror or str(e))
+        return {"ok": False, "status": f"error: {why}"}
 
 
 def run_dat_fetcher() -> dict:
@@ -85,9 +92,14 @@ def run_dat_fetcher() -> dict:
         sources = s.scalars(select(DatSource).where(DatSource.enabled.is_(True))).all()
         summary["considered"] = len(sources)
         for source in sources:
-            result = fetch_one(source)
+            # One source that can't be fetched fails alone: the others still run.
+            try:
+                result = fetch_one(source)
+            except Exception as e:  # noqa: BLE001
+                log.warning("Dat source %s failed: %s", source.name, e, exc_info=True)
+                result = {"ok": False, "status": "error: see the log"}
             source.last_fetched_at = _utcnow()
-            source.last_status = result.get("status")
+            source.last_status = (result.get("status") or "")[:64]  # the column holds 64
             if result.get("ok"):
                 summary["fetched"] += 1
                 source.last_size_bytes = result.get("size_bytes")

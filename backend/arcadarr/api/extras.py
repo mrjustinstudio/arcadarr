@@ -246,7 +246,7 @@ async def upload_companion(
         game_id=game_id,
         edition_id=edition_id,
         kind=kind,
-        name=file.filename or "companion",
+        name=(file.filename or "companion")[:255],  # the column holds 255
         file_path="",  # placeholder; set after we have an id
         file_size=len(body),
         content_type=file.content_type,
