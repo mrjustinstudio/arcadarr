@@ -17,12 +17,14 @@ function day(iso) {
     : d.toLocaleDateString(currentLanguage() === 'en' ? 'en-US' : currentLanguage(), { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
-function HowToUpdate({ latest }) {
+function HowToUpdate({ latest, external }) {
   return (
     <section className="surface rounded-lg p-4">
       <h2 className="font-display text-lg mb-1">{t('How to update')}</h2>
       <p className="text-sm mb-3" style={{ color: 'var(--color-ink-dim)' }}>
-        {latest
+        {external
+          ? t("Arcadarr never updates itself, and doesn't back up a Postgres database: back it up with pg_dump before you update its container.")
+          : latest
           ? t(
               'Arcadarr never updates itself. Update its container to {version}; the database is backed up by itself before the new version changes it.',
               { version: latest },
@@ -87,7 +89,7 @@ export default function SystemUpdates() {
         </div>
       </section>
 
-      {behind && <HowToUpdate latest={latest} />}
+      {behind && <HowToUpdate latest={latest} external={data.external_database} />}
 
       {!data.enabled ? (
         <NotSetUp
@@ -129,7 +131,7 @@ export default function SystemUpdates() {
         })
       )}
 
-      {!behind && <HowToUpdate />}
+      {!behind && <HowToUpdate external={data.external_database} />}
     </div>
   );
 }

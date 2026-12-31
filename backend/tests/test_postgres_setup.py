@@ -35,3 +35,19 @@ def test_the_driver_is_pinned_and_in_the_image():
     assert pin.startswith("psycopg[binary]==")
     dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
     assert 'pip install --no-cache-dir -e "/app/backend[postgres]"' in dockerfile
+
+
+def test_the_postgres_job_runs_in_two_halves_that_cover_every_file_and_list_skips():
+    import importlib.util
+
+    job = _jobs()["backend-postgres"]
+    assert job["strategy"]["matrix"]["shard"] == [1, 2]
+    (run,) = [s["run"] for s in job["steps"] if s.get("run", "").startswith("pytest")]
+    assert " -rs " in run and "--shard ${{ matrix.shard }}/2" in run
+
+    spec = importlib.util.spec_from_file_location("split_tests", ROOT / "scripts" / "split_tests.py")
+    split = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(split)
+    files = split.test_files()
+    halves = split.make_groups(files, split.load_times(), 2)
+    assert sorted(halves[0] + halves[1]) == files and not set(halves[0]) & set(halves[1])

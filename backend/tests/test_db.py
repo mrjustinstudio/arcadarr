@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
 from sqlalchemy import Column, String, Table, inspect, text
 
 from arcadarr import db as db_module
@@ -29,28 +28,13 @@ def test_session_round_trip():
         assert s.query(Platform).count() == 1
 
 
-@pytest.mark.requires_sqlite
 def test_add_missing_column_adds_nullable(monkeypatch):
     """Drop a column out of the live schema and confirm
-    ``_add_missing_columns`` re-adds it.
-
-    SQLite-only: the test rebuilds the ``platform`` table to simulate
-    an older schema (because pre-3.35 SQLite has no DROP COLUMN).
-    Postgres rejects the rebuild because of the dependent FK from
-    ``game.platform_id``; the migration logic itself is dialect-agnostic
-    and gets exercised by every other test's per-test schema bootstrap.
-    """
+    ``_add_missing_columns`` re-adds it. On SQLite (3.35+) and Postgres."""
     engine = db_module.get_engine()
 
     with engine.begin() as conn:
-        # Recreate platform table without ``manufacturer`` to simulate an
-        # older schema. SQLite has no DROP COLUMN before 3.35, so we
-        # rebuild the table.
-        conn.execute(text("DROP TABLE IF EXISTS platform"))
-        conn.execute(text(
-            'CREATE TABLE platform (id INTEGER PRIMARY KEY, slug VARCHAR(64), '
-            'name VARCHAR(128), folder_name VARCHAR(255))'
-        ))
+        conn.execute(text("ALTER TABLE platform DROP COLUMN manufacturer"))
 
     insp = inspect(engine)
     cols_before = {c["name"] for c in insp.get_columns("platform")}

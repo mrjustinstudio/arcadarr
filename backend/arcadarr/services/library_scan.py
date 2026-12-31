@@ -42,7 +42,7 @@ from sqlalchemy import select
 
 from .. import verification
 from ..db import SessionLocal
-from ..models import Edition, EditionSource, Game, Platform, VerificationStatus
+from ..models import Edition, EditionSource, Game, Platform, VerificationStatus, title_fits
 from ..words import tr
 from . import game_status, multi_disc
 from .dat_catalog import _slug, dats_for, normalize, parse_title
@@ -605,6 +605,8 @@ def _record(s, fp, platform, indexes, by_name, games, monitor, hash_max):
         result_name = by_name[stem.strip().lower()]
         how = "dat_name"
 
+    if result_name is not None and not title_fits(result_name):
+        result_name = None  # a dat name too long for a title: the file's own name
     info = parse_title(result_name or stem)
     title = _DISK_SUFFIX.sub("", info.base).strip(" _-") or info.base
     folder = multi_disc.folder_of(str(fp))

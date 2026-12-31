@@ -439,5 +439,6 @@
   "The registry address needs fixing in Settings > Indexers: {why}": "O endereço do registro precisa ser corrigido em Configurações > Indexadores: {why}",
   "This was changed at the same moment. Try again.": "Isso foi alterado no mesmo momento. Tente de novo.",
   "Text can't contain a NUL character.": "O texto não pode conter um caractere NUL.",
-  "Some of that text is too long to save.": "Parte desse texto é longa demais para salvar."
+  "Some of that text is too long to save.": "Parte desse texto é longa demais para salvar.",
+  "A game's title can be at most {n} characters.": "O título de um jogo pode ter no máximo {n} caracteres."
 }

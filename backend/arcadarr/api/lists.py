@@ -51,7 +51,7 @@ from sqlalchemy.orm import Session
 
 from ..csvsafe import plain_cell, spreadsheet_cell
 from ..db import SessionLocal
-from ..models import Collection, Game, Platform, collection_game
+from ..models import MAX_TITLE, Collection, Game, Platform, collection_game, title_fits
 from ..words import tr
 from .settings import TestValues
 
@@ -244,6 +244,10 @@ def _apply_import(
         if platform is None:
             skipped += 1
             reasons.append(f"unknown platform: {entry.platform_slug}")
+            continue
+        if not title_fits(entry.title):
+            skipped += 1
+            reasons.append(f"title longer than {MAX_TITLE} characters: {entry.title[:40]}…")
             continue
 
         slug = entry.slug or _slugify(entry.title)

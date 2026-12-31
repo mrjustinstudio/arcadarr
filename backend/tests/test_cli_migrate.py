@@ -104,7 +104,7 @@ def test_values_postgres_would_refuse_stop_the_move_first(monkeypatch):
             {"name": "url", "type": Text()},
             {"name": "last_status", "type": String(64)},
         ],
-        "game": [{"name": "id", "type": Integer()}, {"name": "title", "type": String(255)}],
+        "game": [{"name": "id", "type": Integer()}, {"name": "title", "type": Text()}],
     }
     monkeypatch.setattr(sqlalchemy, "inspect", lambda e: SimpleNamespace(get_columns=lambda t: live[t]))
     target = SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
@@ -121,7 +121,7 @@ def test_values_postgres_would_refuse_stop_the_move_first(monkeypatch):
         "dat_source.url (row 2): has a NUL character, which Postgres can't hold",
         f"game.id (row {2**31}): {2**31} is past what the column holds",
     ]
-    # A text column holds any length; last_status and title are cut to fit
+    # A text column holds any length; last_status is cut to fit
     # on the way in (models.Clipped). A 64-bit column takes the id:
     live["game"][0]["type"] = BigInteger()
     assert cli._values_that_dont_fit(target, [Game.__table__], rows) == []

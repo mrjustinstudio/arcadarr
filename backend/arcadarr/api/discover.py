@@ -16,7 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db import SessionLocal
-from ..models import DiscoveredCandidate, Game, Platform
+from ..models import MAX_TITLE, DiscoveredCandidate, Game, Platform, title_fits
 from ..services import covers
 from ..words import tr
 
@@ -122,6 +122,11 @@ def add_to_library(
     if platform is None:
         raise HTTPException(
             status_code=400, detail=tr("Unknown platform: {platform_slug}", platform_slug=row.platform_slug)
+        )
+
+    if not title_fits(row.title):
+        raise HTTPException(
+            status_code=422, detail=tr("A game's title can be at most {n} characters.", n=MAX_TITLE)
         )
 
     # Try a fresh fetch first; fall back to the stored discovery fields.

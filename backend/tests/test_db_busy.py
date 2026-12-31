@@ -13,15 +13,45 @@ from __future__ import annotations
 import sqlite3
 import threading
 
-import pytest
+# Each test runs on Postgres too: there a write waits for a lock another
+# transaction holds (lock_timeout, the same LOCK_WAIT_SECONDS), and "held"
+# means another connection has a write transaction open.
 
-pytestmark = pytest.mark.requires_sqlite
+
+def _postgres() -> bool:
+    from arcadarr.services.backup import external_database
+
+    return external_database()
+
+
+def _other_engine():
+    from sqlalchemy import create_engine
+
+    from arcadarr import db
+    from arcadarr.config import settings
+
+    return create_engine(settings.database_url, **db.ENGINE_ARGS)
 
 
 def _try_write() -> bool:
     """Whether another connection could start a write right now."""
     from arcadarr.config import settings
 
+    if _postgres():
+        from sqlalchemy import text
+
+        eng = _other_engine()
+        try:
+            with eng.connect() as c:
+                open_writes = c.scalar(
+                    text(
+                        "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
+                        "AND pid <> pg_backend_pid() AND backend_xid IS NOT NULL"
+                    )
+                )
+        finally:
+            eng.dispose()
+        return open_writes == 0
     con = sqlite3.connect(str(settings.db_path), timeout=0)
     try:
         con.execute("BEGIN IMMEDIATE")
@@ -33,32 +63,59 @@ def _try_write() -> bool:
         con.close()
 
 
+def _hold():
+    """Hold the database (SQLite) or the api_key table (Postgres) from another
+    connection; returns the function that lets go."""
+    from arcadarr.config import settings
+
+    if _postgres():
+        from sqlalchemy import text
+
+        eng = _other_engine()
+        con = eng.connect()
+        con.begin()
+        # EXCLUSIVE: writes wait, reads (the sign-in check) go on.
+        con.execute(text("LOCK TABLE api_key IN EXCLUSIVE MODE"))
+
+        def release():
+            con.rollback()
+            con.close()
+            eng.dispose()
+
+        return release
+    hold = sqlite3.connect(str(settings.db_path), check_same_thread=False)
+    hold.execute("BEGIN IMMEDIATE")
+
+    def release():
+        hold.rollback()
+        hold.close()
+
+    return release
+
+
 def test_a_held_database_answers_503_not_500(client, monkeypatch):
     from arcadarr import db
-    from arcadarr.config import settings
 
     monkeypatch.setattr(db, "LOCK_WAIT_SECONDS", 0.2)
     db.reset_engine()
-    hold = sqlite3.connect(str(settings.db_path))
-    hold.execute("BEGIN IMMEDIATE")
+    release = _hold()
     try:
         r = client.post("/api/security/api-keys", json={"name": "busy"})
     finally:
-        hold.rollback()
-        hold.close()
+        release()
     assert r.status_code == 503
     assert r.headers["retry-after"] == "5"
     assert "busy" in r.json()["detail"]
 
 
 def test_a_short_hold_is_waited_out(client):
-    from arcadarr.config import settings
-
-    hold = sqlite3.connect(str(settings.db_path), check_same_thread=False)
-    hold.execute("BEGIN IMMEDIATE")
-    threading.Timer(1.0, hold.rollback).start()
-    r = client.post("/api/security/api-keys", json={"name": "after a wait"})
-    hold.close()
+    release = _hold()
+    timer = threading.Timer(1.0, release)
+    timer.start()
+    try:
+        r = client.post("/api/security/api-keys", json={"name": "after a wait"})
+    finally:
+        timer.join()
     assert r.status_code < 300
 
 

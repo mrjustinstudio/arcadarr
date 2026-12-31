@@ -22,9 +22,10 @@ This guide walks the move with zero downtime past the restart.
 - The DB engine. Everything else — covers, dat files, indexers,
   companion files, the library itself — stays on disk under
   `$ARCADARR_DATA_DIR`.
-- The built-in **backup loop** disables itself on non-SQLite engines
-  (it would try to call `sqlite3.Connection.backup` against a Postgres
-  URL). You are responsible for `pg_dump` from this point on.
+- The built-in **backups**: Arcadarr backs up only its SQLite file, so on
+  Postgres it makes none, and says so (System > Backups, System > Status,
+  the scheduled job's line, the log before an upgrade). You are
+  responsible for `pg_dump` from this point on, before every upgrade too.
 
 ## What doesn't change
 
@@ -152,8 +153,9 @@ services:
 Restart, open the UI, and confirm:
 
 - Library page shows your games.
-- Settings → Schedules → Backup is still toggleable but now reports
-  `skip_reason: external database` on its next run — that's expected.
+- Settings → Schedules → Backup is still toggleable, but its next run
+  reads "no backup made: Postgres is backed up with its own tools
+  (pg_dump)". That's expected.
 - Settings → Maintenance → Verification dats still loads.
 
 ## Step 4 — set up Postgres backups

@@ -111,6 +111,12 @@ def cmd_add(args) -> int:
                 print(f"Unknown platform: {args.platform}", file=sys.stderr)
                 return 2
 
+    from .models import MAX_TITLE, title_fits
+
+    if args.manual and not title_fits(args.title):
+        print(f"A game's title can be at most {MAX_TITLE} characters.", file=sys.stderr)
+        return 2
+
     candidates = metadata.search_metadata(args.title, platform_slug=args.platform)
     if not candidates:
         print("No metadata candidates. Use --manual to create without provider linkage.", file=sys.stderr)

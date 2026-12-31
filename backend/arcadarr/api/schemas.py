@@ -127,7 +127,7 @@ class GameCreate(BaseModel):
     metadata gets re-fetched from the provider; ``title``+``platform_slug``
     is the manual fallback for when metadata is unreachable."""
 
-    title: str | None = None
+    title: str | None = Field(default=None, max_length=255)  # models.MAX_TITLE
     platform_slug: str | None = None
     provider: str | None = None
     provider_id: str | None = None

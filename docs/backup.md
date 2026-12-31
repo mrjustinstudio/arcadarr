@@ -25,9 +25,13 @@ its passphrase (empty uses the one saved in Settings > Security). The page
 reloads afterwards, because sign-in and settings come from the restored
 database.
 
-> Backups are **SQLite-only**. Postgres / external-database deployments
-> use `pg_dump` out-of-band — Arcadarr's backup loop quietly skips with
-> `skip_reason: "external database"` in that case.
+> Backups are **SQLite-only**. On Postgres, back up with `pg_dump` (see
+> [Moving to PostgreSQL](migrating-to-postgres.md)). Arcadarr makes no
+> backup there and says so: the scheduled job's line reads "no backup made",
+> Back up now and Restore are off, System > Status shows no last backup, and
+> an upgrade goes ahead with a warning in the log that no backup was taken.
+> Backup files from before a move off SQLite are still listed, marked as
+> copies of the old SQLite database.
 
 ## What gets backed up
 

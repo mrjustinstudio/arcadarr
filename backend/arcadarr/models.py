@@ -62,8 +62,10 @@ class Clipped(TypeDecorator):
     """Text from outside (a metadata provider, an indexer, a download client)
     that is cut to fit its column on Postgres, which refuses a longer value
     where SQLite keeps it whole: a long release name mustn't stop a search.
-    SQLite is left as it was. Used only for text nothing looks rows up by;
-    paths and web addresses are Text instead, as a cut one is wrong."""
+    SQLite is left as it was. Used only for text nothing looks rows up by or
+    compares: paths, web addresses, game titles and release names are Text
+    instead, as a cut one is wrong or stops matching (a blocked release is
+    known by its whole name, as the indexer sends it)."""
 
     impl = String
     cache_ok = True
@@ -81,6 +83,17 @@ class Clipped(TypeDecorator):
 # the rowid. Postgres databases made before this keep their 32-bit columns;
 # comparing them with a 64-bit value works, and a value too big to save is a
 # 422 (main.py).
+# The longest game title Arcadarr takes. The column is Text, but the title is
+# in two indexes, and Postgres refuses an index entry past about 2,700 bytes:
+# 255 characters is at most 1,020. Each way a title comes in checks it there
+# (a 422, or the row is skipped), so nothing is cut.
+MAX_TITLE = 255
+
+
+def title_fits(title: str) -> bool:
+    return len(title) <= MAX_TITLE
+
+
 WHOLE_NUMBER = Integer().with_variant(BigInteger(), "postgresql")
 
 
@@ -159,7 +172,7 @@ class Game(Base):
     __table_args__ = (Index("ix_game_platform_title", "platform_id", "title"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    title: Mapped[str] = mapped_column(Clipped(255), index=True)
+    title: Mapped[str] = mapped_column(Text, index=True)
     slug: Mapped[str] = mapped_column(String(255), index=True)
     platform_id: Mapped[int] = mapped_column(ForeignKey("platform.id"))
 
@@ -253,7 +266,7 @@ class Grab(Base):
     game_id: Mapped[int] = mapped_column(ForeignKey("game.id"), index=True)
 
     indexer_name: Mapped[str] = mapped_column(Clipped(128))
-    release_title: Mapped[str] = mapped_column(Clipped(512))
+    release_title: Mapped[str] = mapped_column(Text)
     release_url: Mapped[str] = mapped_column(Text)
     info_hash: Mapped[str | None] = mapped_column(String(64), index=True, default=None)
 
@@ -290,7 +303,7 @@ class BlocklistEntry(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     game_id: Mapped[int] = mapped_column(ForeignKey("game.id", ondelete="CASCADE"), index=True)
-    release_title: Mapped[str] = mapped_column(Clipped(512))
+    release_title: Mapped[str] = mapped_column(Text)
     indexer_name: Mapped[str | None] = mapped_column(Clipped(128), default=None)
     reason: Mapped[str | None] = mapped_column(Text, default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)

@@ -158,8 +158,20 @@ def test_outside_text_is_cut_to_fit_on_postgres_only():
 
     from arcadarr.models import Grab
 
-    col = Grab.__table__.c.release_title.type
+    col = Grab.__table__.c.indexer_name.type
     long = "r" * 2000
-    assert col.process_bind_param(long, postgresql.dialect()) == "r" * 512
+    assert col.process_bind_param(long, postgresql.dialect()) == "r" * 128
     assert col.process_bind_param(long, sqlite.dialect()) == long
     assert col.process_bind_param(None, postgresql.dialect()) is None
+
+
+def test_names_that_are_compared_are_never_cut():
+    """A blocked release is known by its whole name as the indexer sends it,
+    and discovery compares titles: a cut one would never match again."""
+    from sqlalchemy import Text
+
+    from arcadarr.models import BlocklistEntry, Game, Grab
+
+    compared = (Game.title, Grab.release_title, BlocklistEntry.release_title)
+    for col in (c.property.columns[0] for c in compared):
+        assert type(col.type) is Text, col

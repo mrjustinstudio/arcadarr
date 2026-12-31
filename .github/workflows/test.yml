@@ -76,6 +76,14 @@ jobs:
     # driver and makes this job pass, takes this line off again, once the job
     # has passed twice in a row.
     continue-on-error: true
+    # Two halves of the test files by time (scripts/test_times.json), each on
+    # its own Postgres: the tests make and drop the tables, so two can't share
+    # one. One job took 23 minutes.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    name: backend-postgres (${{ matrix.shard }} of 2)
     # A test stuck on a lock fails the job instead of running for 6 hours.
     timeout-minutes: 30
     runs-on: ubuntu-24.04
@@ -112,7 +120,8 @@ jobs:
       - run: pip install -e '.[dev,postgres]'
       # A test still running after 5 minutes prints every thread's stack (and
       # keeps going), so a hang shows where it is.
-      - run: pytest -q -o faulthandler_timeout=300
+      # -rs lists every skipped test and why.
+      - run: pytest -q -rs -o faulthandler_timeout=300 $(python ../scripts/split_tests.py --shard ${{ matrix.shard }}/2)
 
   frontend:
     timeout-minutes: 15
