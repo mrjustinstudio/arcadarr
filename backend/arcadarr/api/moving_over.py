@@ -25,6 +25,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
+from .. import typed_path
 from ..db import SessionLocal
 from ..models import Collection, CouchPlay, CouchProfile, Edition, Game, Platform, collection_game
 from ..services import library_folders
@@ -87,7 +88,7 @@ async def _start(source: str, wanted, read_from, file: UploadFile | None, folder
             return mo.start_preview(source, reader, work_dir=work)
         except mo.Busy as e:
             raise _busy(e) from e
-    path = Path((folder or "").strip())
+    path = typed_path.typed(folder)
     # (Admin only: the admin names the other app's folder, anywhere on the disk;
     # it is only read, never written.)
     # codeql[py/path-injection]
@@ -103,7 +104,12 @@ async def _start(source: str, wanted, read_from, file: UploadFile | None, folder
 
 
 def _clean(value: str | None) -> str | None:
-    return (value or "").strip() or None
+    """A typed folder as it was typed (another app's may be a Windows path),
+    or None when empty. NotAPath (a 400) for a NUL."""
+    text = (value or "").strip()
+    if text:
+        typed_path.typed(text)
+    return text or None
 
 
 # The zip's own limit (MAX_UPLOAD_BYTES) answers first, in its own words.

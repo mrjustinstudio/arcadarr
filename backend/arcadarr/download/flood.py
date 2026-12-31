@@ -20,6 +20,7 @@ from typing import Any
 import httpx
 
 from .. import outside_json, runtime_config
+from ..services import reach
 from ..words import tr
 from .base import DownloadJob
 from .qbittorrent import DownloadRefused, _info_hash_from_magnet, fetch_torrent
@@ -99,7 +100,7 @@ class FloodClient:
             return True, tr("Connected to Flood.")
         except httpx.HTTPStatusError as e:
             return False, tr("HTTP {status_code} from Flood.", status_code=e.response.status_code)
-        except httpx.HTTPError as e:
+        except reach.SEND_ERRORS as e:
             return False, str(e) if "Flood" in str(e) else tr("Network error: {e}", e=e)
         except Exception as e:  # pragma: no cover
             return False, tr("Unexpected error: {e}", e=e)

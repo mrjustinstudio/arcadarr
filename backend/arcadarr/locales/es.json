@@ -424,5 +424,10 @@
   "Could not reach {url}: {why}": "No se pudo acceder a {url}: {why}",
   "Couldn't read or write {path}. Check that Arcadarr may write to that folder.": "No se pudo leer ni escribir {path}. Comprueba que Arcadarr puede escribir en esa carpeta.",
   "Arcadarr couldn't read the library folder. Check that it's there and Arcadarr may read it.": "Arcadarr no pudo leer la carpeta de la biblioteca. Comprueba que existe y que Arcadarr puede leerla.",
-  "Registry is not valid JSON": "El registro no es JSON válido"
+  "Registry is not valid JSON": "El registro no es JSON válido",
+  "A folder or file path can't have a NUL character in it.": "Una ruta de carpeta o archivo no puede contener un carácter NUL.",
+  "Arcadarr is busy saving something else. Try again in a moment.": "Arcadarr está guardando otra cosa. Inténtalo de nuevo en un momento.",
+  "This game has no such copy.": "Este juego no tiene esa copia.",
+  "the address isn't a web address it can use": "la dirección no es una dirección web que pueda usar",
+  "a setting has a character it can't send (use plain letters and numbers)": "un ajuste tiene un carácter que no puede enviar (usa letras y números simples)"
 }

@@ -17,7 +17,11 @@ from typing import Any
 # Far deeper than any real answer Arcadarr reads (a few levels each).
 MAX_DEPTH = 64
 
-_STRING = re.compile(rb'"(?:[^"\\]|\\.)*"', re.DOTALL)
+# A string runs to its closing quote, or to the end of the data when it has
+# none (broken JSON, which json.loads then refuses). Possessive, so each
+# byte is looked at once: with a plain "...*" an unclosed string full of \"
+# was tried again from every quote, quadratic (a megabyte took minutes).
+_STRING = re.compile(rb'"(?:[^"\\]++|\\.)*+(?:"|\\?\Z)', re.DOTALL)
 _NOT_BRACKET = re.compile(rb"[^\[\]{}]+")
 
 

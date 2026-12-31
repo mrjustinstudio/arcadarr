@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import runtime_config
+from .. import runtime_config, typed_path
 from ..config import settings
 from ..db import SessionLocal
 from ..models import Platform
@@ -38,8 +38,14 @@ def _safe_resolve(raw: str) -> Path:
     # (Admin only (POST /api/import/scan). This is the check itself: the path is
     # resolved (links followed), then must be inside the data folder or a
     # library folder, or it's refused below.)
+    try:
+        # (The same admin-typed path, checked below.)
+        # codeql[py/path-injection]
+        typed = typed_path.typed(raw)
+    except typed_path.NotAPath as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
     # codeql[py/path-injection]
-    candidate = Path(raw).expanduser().resolve()
+    candidate = typed.resolve()
     allowed_roots = [settings.data_dir.resolve()]
     with SessionLocal() as s:
         allowed_roots += [r.resolve() for r in library_folders.roots(s)]
@@ -156,8 +162,8 @@ def _scan_root() -> Path:
     lib = settings.library_dir.resolve()
     raw = runtime_config.get_with_fallback("library.root", None)
     if raw:
-        candidate = Path(str(raw)).expanduser().resolve()
         try:
+            candidate = typed_path.typed(raw).resolve()
             candidate.relative_to(lib)
             if candidate.is_dir():
                 return candidate

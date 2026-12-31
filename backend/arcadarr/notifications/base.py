@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from typing import Any, Protocol, runtime_checkable
 
+from ..services import reach
 from ..words import tr
 
 KNOWN_EVENTS: tuple[str, ...] = (
@@ -131,7 +132,7 @@ def test_send(channel: Any, ok_message: str) -> tuple[bool, str]:
         return False, tr(
             "HTTP {status_code}: {value}", status_code=e.response.status_code, value=e.response.text[:200]
         )
-    except httpx.HTTPError as e:
+    except reach.SEND_ERRORS as e:
         return False, tr("Network error: {e}", e=e)
     except Exception as e:
         return False, tr("Error: {e}", e=e)

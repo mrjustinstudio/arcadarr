@@ -11,6 +11,7 @@ from typing import Any
 import httpx
 
 from .. import runtime_config
+from ..services import reach
 from ..words import tr
 
 URL_KEY = "notifications.webhook.url"
@@ -46,5 +47,5 @@ class WebhookChannel:
         try:
             self.send("test", {"title": "Arcadarr", "message": "Test from Settings."})
             return True, tr("Webhook accepted the request.")
-        except httpx.HTTPError as e:
+        except reach.SEND_ERRORS as e:
             return False, tr("Network error: {e}", e=e)

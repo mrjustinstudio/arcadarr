@@ -42,7 +42,7 @@ from ..db import SessionLocal
 from ..metadata.igdb import IGDB_PLATFORMS, IGDBProvider
 from ..models import Edition, Game, Platform, PlatformCategory
 from ..words import tr
-from . import covers, local_media, name_match
+from . import covers, local_media, name_match, reach
 
 log = logging.getLogger(__name__)
 
@@ -474,7 +474,7 @@ def run(retry: bool = False, provider: IGDBProvider | None = None) -> dict[str, 
         log.warning(
             "Box art: IGDB lookups stopped: HTTP %s %s", e.response.status_code, e.response.text[:300]
         )
-    except httpx.HTTPError as e:
+    except reach.SEND_ERRORS as e:
         _state["error"] = "Couldn't reach IGDB. Try again later."
         log.warning("Box art: IGDB lookups stopped: %s", e)
     except Exception:

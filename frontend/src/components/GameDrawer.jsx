@@ -684,7 +684,7 @@ function CompanionsPanel({ game, editions }) {
         </select>
         <input
           ref={fileRef} type="file"
-          className="text-xs flex-1"
+          className="text-xs flex-1 min-w-0"
           style={{ color: 'var(--color-ink-dim)' }}
         />
         <button
@@ -786,7 +786,7 @@ function ArtworkPanel({ game }) {
         </select>
         <input
           ref={fileRef} type="file" accept="image/*"
-          className="text-xs flex-1"
+          className="text-xs flex-1 min-w-0"
           style={{ color: 'var(--color-ink-dim)' }}
         />
         <button

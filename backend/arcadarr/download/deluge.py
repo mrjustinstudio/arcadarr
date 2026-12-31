@@ -14,6 +14,7 @@ from typing import Any
 import httpx
 
 from .. import outside_json, runtime_config
+from ..services import reach
 from ..words import tr
 from .base import DownloadJob
 
@@ -92,7 +93,7 @@ class DelugeClient:
             self._login()
             version = self._rpc("daemon.info") or "?"
             return True, tr("Connected to Deluge {version}.", version=version)
-        except httpx.HTTPError as e:
+        except reach.SEND_ERRORS as e:
             return False, tr("Network error: {e}", e=e)
         except Exception as e:  # pragma: no cover
             return False, tr("Unexpected error: {e}", e=e)

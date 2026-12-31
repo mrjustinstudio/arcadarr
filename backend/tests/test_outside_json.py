@@ -35,3 +35,22 @@ def test_right_at_the_limit_is_read():
 def test_bad_json_is_still_a_value_error():
     with pytest.raises(ValueError):
         outside_json.loads(b"{")
+
+
+def test_an_unclosed_string_of_escaped_quotes_is_quick():
+    # Each \" used to restart the string search: 32 KB took 2 s, 1 MB minutes.
+    import time
+
+    data = b'"' + b'\\"' * 500_000  # about 1 MB, never closed
+    start = time.perf_counter()
+    assert outside_json.depth(data) == 0
+    with pytest.raises(ValueError):
+        outside_json.loads(data)
+    assert time.perf_counter() - start < 2
+
+
+def test_a_closed_string_still_hides_its_brackets():
+    assert outside_json.depth(b'{"a": "[[[\\"]]]"}') == 1
+    assert outside_json.depth(b'["x\\\\", [1]]') == 2  # an escaped backslash ends the string
+    assert outside_json.depth(b'[1, "abc') == 1
+    assert outside_json.depth(b'[1, "abc\\') == 1

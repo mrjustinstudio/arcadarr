@@ -75,6 +75,20 @@ test.describe.serial('Layout', () => {
     });
   }
 
+  // A file input is as wide as its button and "No file chosen" in the
+  // system's font, which is wider on Linux than here: /import scrolled
+  // sideways in CI only. With a much bigger font the page must still fit.
+  test('a file input shrinks to fit a 360 px screen, whatever the font', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await open(page, '/import');
+    await page.evaluate(() => document.querySelectorAll('input[type=file]').forEach((i) => {
+      i.style.fontSize = '30px';
+      i.style.fontFamily = 'serif';
+    }));
+    await page.waitForTimeout(100);
+    expect(await sticksOut(page)).toBeNull();
+  });
+
   test('phone: the menu button opens the menu, and it closes every way', async ({ page }) => {
     await page.setViewportSize(PHONE);
     await open(page, '/settings');

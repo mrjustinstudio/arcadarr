@@ -129,6 +129,12 @@ ARCHIVE_EXTENSIONS = {".zip", ".7z"}
 
 DEFAULT_HASH_MAX_BYTES = 1024 * 1024 * 1024  # 1 GB
 COMMIT_EVERY = 500
+# The scan's write is never left open long: other writes in the app wait for
+# it (SQLite holds one writer at a time), and past the database's wait they
+# fail. So it also commits after this long, and before hashing a file this
+# big while it has anything to save.
+COMMIT_SECONDS = 1.0
+HASH_ALONE_BYTES = 64 * 1024 * 1024
 
 _REVISION = re.compile(r"\((Rev [A-Z0-9.]+|v[\d.]+)\)", re.IGNORECASE)
 # "Game_Disk1", "Game - Disk 2", "Game Side A": several files, one game.
@@ -393,6 +399,7 @@ def _scan_system(
         games.setdefault(normalize(g.title), g)
     touched: dict[int, Game] = {}
     pending = 0
+    first_pending = 0.0  # when the first unsaved file of this batch was recorded
 
     # First the walk: what's new, leaving files still being copied. Then one
     # second look at the sizes for the whole system folder (not one per
@@ -442,6 +449,10 @@ def _scan_system(
                 _state.files_seen -= 1
                 _state.per_system[folder]["files"] -= 1
             continue
+        if pending and size >= HASH_ALONE_BYTES:
+            _finish(s, touched)
+            touched = {}
+            pending = 0
         try:
             edition, game, how = _record(s, fp, platform, indexes, by_name, games, monitor, hash_max)
         except OSError as e:
@@ -461,8 +472,10 @@ def _scan_system(
                 _state.by_name += 1
             else:
                 _state.by_file_name += 1
+        if not pending:
+            first_pending = time.monotonic()
         pending += 1
-        if pending >= COMMIT_EVERY:
+        if pending >= COMMIT_EVERY or time.monotonic() - first_pending >= COMMIT_SECONDS:
             _finish(s, touched)
             touched = {}
             pending = 0

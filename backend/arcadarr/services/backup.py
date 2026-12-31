@@ -47,6 +47,7 @@ import httpx
 from .. import __version__, runtime_config
 from ..config import settings
 from ..words import tr
+from . import reach
 from .lifecycle import busy_work
 
 KEEP = 7
@@ -159,7 +160,7 @@ def _post_to_webhook(target: Path) -> bool:
                 )
                 res.raise_for_status()
         return True
-    except (httpx.HTTPError, OSError):
+    except (*reach.SEND_ERRORS, OSError):
         return False
 
 

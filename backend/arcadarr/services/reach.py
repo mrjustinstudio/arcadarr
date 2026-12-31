@@ -11,8 +11,18 @@ import httpx
 
 from ..words import tr
 
+# What sending a request to an address someone typed can raise. httpx's own
+# errors don't cover two of them: an address it can't parse (InvalidURL, for
+# "http://[::1") and a header value outside ASCII (UnicodeEncodeError, for a
+# token with an accent). Both were 500s (Schemathesis, Dec 30).
+SEND_ERRORS: tuple[type[Exception], ...] = (httpx.HTTPError, httpx.InvalidURL, UnicodeError)
 
-def why(e: httpx.HTTPError) -> str:
+
+def why(e: Exception) -> str:
+    if isinstance(e, httpx.InvalidURL):
+        return tr("the address isn't a web address it can use")
+    if isinstance(e, UnicodeError):
+        return tr("a setting has a character it can't send (use plain letters and numbers)")
     if isinstance(e, httpx.TimeoutException):
         return tr("it didn't answer in time")
     if isinstance(e, httpx.ConnectError):

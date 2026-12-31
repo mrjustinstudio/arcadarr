@@ -24,6 +24,7 @@ from typing import Any
 import httpx
 
 from .. import outside_json, runtime_config
+from ..services import reach
 from ..words import tr
 from .base import DownloadJob
 from .qbittorrent import _info_hash_from_magnet, fetch_torrent
@@ -98,7 +99,7 @@ class Aria2Client:
         try:
             info = self._call("aria2.getVersion") or {}
             return True, tr("Connected to aria2 {value}.", value=info.get("version", "?"))
-        except httpx.HTTPError as e:
+        except reach.SEND_ERRORS as e:
             if "Unauthorized" in str(e):
                 return False, tr("aria2 refused the RPC secret.")
             return False, tr("Error: {e}", e=e)

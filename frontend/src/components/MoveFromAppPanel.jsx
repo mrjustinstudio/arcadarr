@@ -141,7 +141,7 @@ export default function MoveFromAppPanel() {
       </p>
 
       {(!job || ['failed', 'done', 'cancelled'].includes(job.phase)) && (
-        <form onSubmit={read} className="grid gap-3">
+        <form onSubmit={read} className="grid grid-cols-1 gap-3">
           <fieldset className="min-w-0">
             <legend className={labelClass} style={{ color: 'var(--color-ink-dim)' }}>{t('Move from')}</legend>
             <div className="flex flex-wrap gap-x-4 gap-y-1 mt-1">
@@ -172,7 +172,7 @@ export default function MoveFromAppPanel() {
             <>
               <Field label={t('A zip of {what}', { what: t(SOURCES[source].what) })} help={t(SOURCES[source].zipHelp)}>
                 <input type="file" accept=".zip,application/zip" onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-                       className="block mt-1 text-sm" />
+                       className="block w-full max-w-full mt-1 text-sm" />
               </Field>
               {!file && (
                 <Field label={t('Or {what}, as Arcadarr sees it', { what: t(SOURCES[source].what) })} help={t('Read only. For example {example} when it’s mounted there.', { example: SOURCES[source].example })}>

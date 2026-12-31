@@ -29,6 +29,7 @@ from datetime import UTC, datetime
 import httpx
 
 from .. import __version__, outside_json, runtime_config
+from . import reach
 
 log = logging.getLogger(__name__)
 
@@ -112,7 +113,7 @@ def check_now(client: httpx.Client | None = None) -> dict:
         if data.get("prerelease") or data.get("draft") or "-" in tag or _parse(tag) is None:
             return state()
         _store(tag, str(data.get("html_url") or ""))
-    except (httpx.HTTPError, ValueError) as exc:
+    except (*reach.SEND_ERRORS, ValueError) as exc:
         log.debug("update check failed: %s", exc)
     return state()
 
@@ -225,7 +226,7 @@ def releases(client: httpx.Client | None = None, *, force: bool = False) -> dict
         runtime_config.set_value(RELEASES_KEY, json.dumps(cleaned))
         runtime_config.set_value(RELEASES_AT_KEY, datetime.now(UTC).isoformat())
         return {**out, "releases": _with_newer(cleaned)}
-    except (httpx.HTTPError, ValueError) as exc:
+    except (*reach.SEND_ERRORS, ValueError) as exc:
         log.debug("release notes fetch failed: %s", exc)
         return {**out, "releases": _with_newer(_stored_releases()), "error": True}
 

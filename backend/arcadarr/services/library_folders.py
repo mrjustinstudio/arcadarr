@@ -36,7 +36,7 @@ from pathlib import Path
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, object_session
 
-from .. import runtime_config
+from .. import runtime_config, typed_path
 from ..config import settings
 from ..models import Edition, Game, LibraryFolder, Platform
 from ..words import tr
@@ -430,7 +430,12 @@ def check_new_path(session: Session, path: str, *, folder_id: int | None = None)
     raw = (path or "").strip()
     if not raw:
         raise FolderError(tr("Type the folder's path."))
-    p = Path(raw).expanduser()
+    try:
+        # (Admin only: see the folder check below.)
+        # codeql[py/path-injection]
+        p = typed_path.typed(raw)
+    except typed_path.NotAPath as e:
+        raise FolderError(str(e)) from e
     if not p.is_absolute():
         raise FolderError(tr("Use the full path, starting from the top (like /mnt/roms2)."))
     # (Admin only (POST/PATCH /api/library-folders): the admin adds a library

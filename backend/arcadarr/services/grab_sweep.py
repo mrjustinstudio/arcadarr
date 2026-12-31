@@ -317,6 +317,12 @@ def run_grab_sweep(*, cap: int = 5, pacing_seconds: float = 1.0, game_ids: list[
             platform = s.get(Platform, game.platform_id)
             cats = categories_for(platform.slug if platform else None)
 
+            # Nothing held while the indexers answer: a write left open
+            # here (the last game's search stamps, flushed by the queries
+            # above) kept every other write in the app waiting on a slow or
+            # unreachable Prowlarr, and after SQLite's wait they failed with
+            # "database is locked" (Schemathesis, Dec 30).
+            s.commit()
             search_failed = False
             try:
                 releases = indexer_registry.search_all(
@@ -344,6 +350,7 @@ def run_grab_sweep(*, cap: int = 5, pacing_seconds: float = 1.0, game_ids: list[
                 summary["skipped_no_client"] += 1
                 continue
 
+            s.commit()  # the same, while the download client answers
             try:
                 info_hash = client.add(chosen.download_url)
             except Exception as exc:

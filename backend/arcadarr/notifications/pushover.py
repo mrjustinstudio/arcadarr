@@ -11,6 +11,7 @@ from typing import Any
 import httpx
 
 from .. import runtime_config
+from ..services import reach
 from ..words import tr
 from .base import render_default_text
 
@@ -54,5 +55,5 @@ class PushoverChannel:
         try:
             self.send("test", {"title": "Arcadarr", "message": "Test from Settings."})
             return True, tr("Sent test push.")
-        except httpx.HTTPError as e:
+        except reach.SEND_ERRORS as e:
             return False, tr("Network error: {e}", e=e)

@@ -34,6 +34,9 @@ def _build_url() -> str:
     return f"sqlite:///{settings.db_path}"
 
 
+LOCK_WAIT_SECONDS = 10.0
+
+
 def get_engine() -> Engine:
     """Return the module-level engine, creating it lazily."""
     global _engine
@@ -52,7 +55,18 @@ def get_engine() -> Engine:
         if url.startswith("sqlite") and (":memory:" in url or "mode=memory" in url):
             _engine = create_engine(url, future=True)  # one shared connection; no pool to size
         elif url.startswith("sqlite"):
-            _engine = create_engine(url, future=True, pool_size=20, max_overflow=60)
+            # A write waits up to LOCK_WAIT_SECONDS for another one to finish
+            # (SQLite has one writer at a time; its own default is 5 s), so a
+            # busy moment is a short wait, not "database is locked". Not
+            # longer: a few upload routes are async and wait on the server's
+            # one event loop, and past this the 503 in main.py answers.
+            _engine = create_engine(
+                url,
+                future=True,
+                pool_size=20,
+                max_overflow=60,
+                connect_args={"timeout": LOCK_WAIT_SECONDS},
+            )
         else:
             _engine = create_engine(
                 url,

@@ -21,6 +21,7 @@ from pathlib import Path
 import httpx
 
 from ..config import settings
+from . import reach
 
 MAX_BYTES = 8 * 1024 * 1024  # 8 MB upper limit
 CHUNK = 64 * 1024
@@ -98,7 +99,7 @@ def download_cover(game_id: int, url: str, *, timeout: float = 15.0) -> Path | N
                     sibling.unlink(missing_ok=True)
                 tmp.replace(target)
                 return target
-    except (httpx.HTTPError, OSError):
+    except (*reach.SEND_ERRORS, OSError):
         return None
 
 

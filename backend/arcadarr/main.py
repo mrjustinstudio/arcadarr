@@ -575,6 +575,32 @@ def create_app() -> FastAPI:
             status_code=422,
         )
 
+    # A typed path with a NUL in it (typed_path.py), wherever it's met: a 400
+    # in its own words, not the 500 Linux's ValueError was.
+    from .typed_path import NotAPath
+
+    @app.exception_handler(NotAPath)
+    async def _not_a_path(request, exc):
+        return _TooBigResponse({"detail": str(exc)}, status_code=400)
+
+    # Another write held the database past db.LOCK_WAIT_SECONDS: busy, not
+    # broken, so a 503 that says to try again (any other database error
+    # stays a 500 and is logged as one).
+    from sqlalchemy.exc import OperationalError as _DbError
+
+    @app.exception_handler(_DbError)
+    async def _db_busy(request, exc):
+        if "database is locked" not in str(exc.orig if exc.orig is not None else exc):
+            raise exc
+        logging.getLogger("arcadarr").warning(
+            "%s %s: the database was busy (another write held it)", request.method, request.url.path
+        )
+        return _TooBigResponse(
+            {"detail": tr("Arcadarr is busy saving something else. Try again in a moment.")},
+            status_code=503,
+            headers={"Retry-After": "5"},
+        )
+
     # FastAPI's own 422 repeats the input it turned down, which couldn't always
     # be written (a 500): see _plain_errors.
     from fastapi.exceptions import RequestValidationError

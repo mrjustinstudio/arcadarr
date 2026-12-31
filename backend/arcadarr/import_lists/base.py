@@ -27,6 +27,7 @@ from typing import Any, Protocol
 import httpx
 
 from .. import outside_json
+from ..services import reach
 from ..words import tr
 
 # Guard rails for what one list may hand us.
@@ -81,9 +82,7 @@ def get_json(client: httpx.Client, url: str, **kwargs) -> Any:
                         tr("The list is larger than {value} MB", value=MAX_BYTES // (1024 * 1024))
                     )
                 chunks.append(chunk)
-    except httpx.HTTPError as e:
-        from ..services import reach
-
+    except reach.SEND_ERRORS as e:
         logging.getLogger(__name__).warning("Import list %s: %s", url, e)
         raise ImportListError(tr("Could not reach {url}: {why}", url=url, why=reach.why(e))) from e
     try:

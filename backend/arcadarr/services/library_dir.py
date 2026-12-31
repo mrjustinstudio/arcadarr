@@ -12,6 +12,7 @@ import logging
 import os
 from pathlib import Path
 
+from .. import typed_path
 from ..config import settings
 from ..words import tr
 
@@ -134,7 +135,10 @@ def apply_saved() -> None:
     raw = runtime_config.get_with_fallback(LIBRARY_DIR_KEY, None)
     if not raw:
         return
-    p = Path(str(raw)).expanduser()
+    try:
+        p = typed_path.typed(raw)
+    except typed_path.NotAPath:
+        return  # a saved value that can't be a path: as if none were saved
     if p.is_dir():
         settings.library_dir = p
 
@@ -143,9 +147,11 @@ def save_from_wizard(raw: str | None) -> dict:
     """The wizard's folder. Saved and used at once when the environment sets
     no folder and the folder exists; otherwise only reported back."""
     if raw and not from_env():
-        p = Path(raw).expanduser()
         # (Admin only (the setup wizard): the admin picks the library folder, which
         # can be anywhere on the disk. Only checked to be a folder here.)
+        # codeql[py/path-injection]
+        p = typed_path.typed(raw)
+        # (The same folder, checked to be one.)
         # codeql[py/path-injection]
         if p.is_dir():
             from .. import runtime_config

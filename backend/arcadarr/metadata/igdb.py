@@ -22,6 +22,7 @@ from typing import Any
 import httpx
 
 from .. import outside_json, runtime_config
+from ..services import reach
 from ..words import tr
 from .base import GameCandidate
 
@@ -255,7 +256,7 @@ class IGDBProvider:
             return True, tr("Connected to IGDB.")
         except httpx.HTTPStatusError as e:
             return False, tr("HTTP {status_code} from IGDB.", status_code=e.response.status_code)
-        except httpx.HTTPError as e:
+        except reach.SEND_ERRORS as e:
             return False, tr("Network error: {e}", e=e)
         except Exception as e:  # pragma: no cover
             return False, tr("Unexpected error: {e}", e=e)

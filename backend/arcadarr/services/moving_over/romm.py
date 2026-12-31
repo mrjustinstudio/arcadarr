@@ -32,6 +32,7 @@ from ... import outside_json
 from ...db import SessionLocal
 from ...models import Platform
 from ...words import tr
+from .. import reach
 from ..library_scan import folder_platform_slug
 from . import Found, Leftover, Read
 from .safe_files import UnsafeFile
@@ -173,7 +174,7 @@ def _get(client: httpx.Client, url: str, params: dict | None, token: str, deadli
                     raise RommError(tr("RomM's answer was too big to read."))
                 if time.monotonic() > deadline:
                     raise RommError(tr("Reading RomM took too long. Try again, or move over in parts."))
-    except httpx.HTTPError as e:
+    except reach.SEND_ERRORS as e:
         raise RommError(
             tr("Arcadarr couldn't reach RomM ({error}).", error=type(e).__name__).replace(token, "…")
         ) from None

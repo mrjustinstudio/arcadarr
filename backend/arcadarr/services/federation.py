@@ -42,6 +42,7 @@ import httpx
 from .. import outside_json, runtime_config
 from ..config import settings
 from ..words import tr
+from . import reach
 
 REGISTRY_URL_KEY = "federation.registry_url"
 # No registry by default. ARCADARR_FEDERATION_REGISTRY_URL (config.py) sets
@@ -110,9 +111,7 @@ def _http_get(url: str, *, timeout: float = 10.0) -> bytes:
             res = h.get(url)
             res.raise_for_status()
             return res.content
-    except httpx.HTTPError as e:
-        from . import reach
-
+    except reach.SEND_ERRORS as e:
         logging.getLogger(__name__).warning("Indexer registry %s: %s", url, e)
         raise FederationError(tr("Could not reach {url}: {why}", url=url, why=reach.why(e))) from e
 

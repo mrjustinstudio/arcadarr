@@ -24,6 +24,7 @@ from dataclasses import dataclass
 import httpx
 
 from .. import outside_json, runtime_config
+from ..services import reach
 from ..words import tr
 
 API_KEY_KEY = "retroachievements.api_key"
@@ -92,7 +93,7 @@ def username_validate() -> RAValidation:
         if isinstance(data, dict) and data.get("Status") and "User" not in data:
             return RAValidation(ok=False, detail=str(data.get("Status")))
         return RAValidation(ok=True, detail=tr("OK"), username=username)
-    except (httpx.HTTPError, json.JSONDecodeError) as e:
+    except (*reach.SEND_ERRORS, json.JSONDecodeError) as e:
         return RAValidation(ok=False, detail=tr("RetroAchievements unreachable: {e}", e=e))
 
 
@@ -116,7 +117,7 @@ def game_summary(ra_game_id: int) -> RAGameSummary | None:
         if res.status_code != 200:
             return None
         data = outside_json.of(res)
-    except (httpx.HTTPError, json.JSONDecodeError):
+    except (*reach.SEND_ERRORS, json.JSONDecodeError):
         return None
 
     if not isinstance(data, dict):

@@ -22,6 +22,7 @@ from typing import Any
 import httpx
 
 from .. import runtime_config
+from ..services import reach
 from ..words import tr
 from .base import DownloadJob
 from .qbittorrent import DownloadRefused, _info_hash_from_magnet, fetch_torrent
@@ -104,7 +105,7 @@ class RTorrentClient:
             if e.response.status_code == 401:
                 return False, tr("rTorrent's web server refused the user name or password.")
             return False, tr("HTTP {status_code} from rTorrent.", status_code=e.response.status_code)
-        except httpx.HTTPError as e:
+        except reach.SEND_ERRORS as e:
             return False, tr("Network error: {e}", e=e)
         except Exception as e:
             return False, tr("Not an rTorrent XML-RPC address: {e}", e=e)

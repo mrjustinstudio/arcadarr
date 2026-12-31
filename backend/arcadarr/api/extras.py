@@ -227,6 +227,12 @@ async def upload_companion(
 ) -> CompanionOut:
     if s.get(Game, game_id) is None:
         raise HTTPException(status_code=404, detail=tr("Game not found"))
+    # An edition of this game, or none: a made-up id was saved as it was
+    # (and Postgres, which checks the link, refuses it).
+    if edition_id is not None:
+        edition = s.get(Edition, edition_id)
+        if edition is None or edition.game_id != game_id:
+            raise HTTPException(status_code=404, detail=tr("This game has no such copy."))
     body = await file.read(MAX_BYTES + 1)
     if not body:
         raise HTTPException(status_code=400, detail=tr("Empty file."))

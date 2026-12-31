@@ -24,6 +24,7 @@ from .. import verification
 from ..config import settings
 from ..db import SessionLocal
 from ..models import DatSource, _utcnow
+from . import reach
 
 DOWNLOAD_TIMEOUT = 60.0
 MAX_BYTES = 200 * 1024 * 1024  # 200 MB upper bound; bigger dats are unusual
@@ -71,7 +72,7 @@ def fetch_one(source: DatSource) -> dict:
                         fh.write(chunk)
         tmp.replace(target)
         return {"ok": True, "status": "ok", "size_bytes": total, "path": str(target)}
-    except (httpx.HTTPError, OSError) as e:
+    except (*reach.SEND_ERRORS, OSError) as e:
         tmp.unlink(missing_ok=True)
         return {"ok": False, "status": f"error: {e!s}"}
 

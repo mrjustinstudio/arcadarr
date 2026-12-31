@@ -15,7 +15,10 @@ and Cardigann indexers, 11 download clients, 20 notification channels,
 quality profiles, ROM patching, archive handling, encrypted backups, a
 setup wizard, six themes and the RetroCouch API for the Apple TV app.
 
-## [Unreleased]
+## [0.12.0-beta.1] — 2026-12-30 (beta)
+
+**Image tags:** `:0.12.0-beta.1` and `:beta`. `:latest` stays on 0.11.1, the
+newest full release, until 0.12.0 itself.
 
 ### Added
 - **Quality checks** (`.github/workflows/quality.yml`, in the public repo or
@@ -314,6 +317,27 @@ setup wizard, six themes and the RetroCouch API for the Apple TV app.
 - Status colours (done, failed, needs a look) come from the theme instead
   of fixed values, so they stay readable on light pages.
 ### Fixed
+- **"Database is locked" errors on a busy server.** An automatic search
+  kept its first save open while it waited on Prowlarr and the download
+  client, sometimes for half a minute, and every other save waited behind it
+  and then failed (saving a setting, deleting an API key, linking a TV,
+  adding a save file). It now saves before each wait. A library scan saves
+  at least once a second and before hashing a big file. A save waits up to
+  10 seconds for another one, not 5, and if it still can't, the answer is
+  "Arcadarr is busy saving something else" (503, try again), not a 500.
+  Found by the API fuzzer.
+- An address or header that can't be sent (`http://[::1`, a header with
+  accents) no longer gives a 500 when a dat source is fetched or the indexer
+  registry is read: it counts as a failed fetch and says why. A save file
+  added for a copy that isn't the game's gets "This game has no such copy."
+- A folder or file path with a NUL character in it (Import, the setup
+  wizard, library folders, Move from another app) is refused with a 400 in
+  words. On Linux it was a 500.
+- The Import page fits a 360 px phone again: the "Move from another app"
+  file picker was as wide as its text in the system's font and pushed the
+  page sideways. The game drawer's file pickers can shrink too.
+- A failed quality check prints every error, warning and traceback from the
+  throwaway copy's log, not only its last lines.
 - Screen readers: the game drawer is a dialog named after the game (focus
   goes in, Escape closes it, focus comes back); the sign-in page has a main
   landmark and a heading; the "Setup not complete" banner is a named region.
@@ -454,6 +478,9 @@ setup wizard, six themes and the RetroCouch API for the Apple TV app.
 - The database steps failed on PostgreSQL (a 0 for a yes/no column, an
   SQLite-only question, ids that the next row would reuse). PostgreSQL
   still isn't offered: no release ships its driver yet.
+- Reading another app's answer could take minutes on an unclosed string
+  full of escaped quotes (a megabyte). The nesting count reads each byte
+  once now.
 
 ## [0.11.1] — 2026-12-30
 

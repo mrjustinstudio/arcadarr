@@ -152,3 +152,29 @@ def test_the_scan_reads_the_full_api_and_leaves_out_what_the_odd_input_test_cove
     wanted = {p for _, p in SCAN_LEAVES_OUT | LEFT_OUT}
     assert paths <= wanted, paths - wanted
     assert names <= SCAN_LEAVES_OUT, names - SCAN_LEAVES_OUT
+
+
+def test_a_failed_check_prints_every_problem_in_the_copys_log():
+    # Not only the last few hundred lines: the traceback behind a 500 was
+    # usually gone by then (Schemathesis, Dec 30).
+    text = (ROOT / ".github" / "workflows" / "quality.yml").read_text(encoding="utf-8")
+    assert "tail -300" not in text and "tail -200" not in text
+    assert text.count("python3 .github/scripts/log_problems.py") == 3
+    import subprocess
+    import sys
+
+    log = (
+        "INFO a\nERROR arcadarr: boom\nTraceback (most recent call last):\n  File x\nValueError: v\nINFO b\n"
+    )
+    out = subprocess.run(
+        [sys.executable, str(ROOT / ".github" / "scripts" / "log_problems.py")],
+        input=log,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    assert (
+        "2: ERROR arcadarr: boom" in out
+        and "ValueError: v" in out
+        and "2 problem lines or tracebacks." in out
+    )
