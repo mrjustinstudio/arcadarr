@@ -342,7 +342,9 @@ def cmd_migrate_db(args) -> int:
             return 0
 
     try:
-        target_engine = create_engine(args.to, future=True)
+        from .db import ENGINE_ARGS
+
+        target_engine = create_engine(args.to, **ENGINE_ARGS)
     except Exception as e:
         print(f"Could not build engine for target URL: {e}", file=sys.stderr)
         return 1

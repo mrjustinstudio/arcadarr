@@ -36,6 +36,12 @@ def _build_url() -> str:
 
 LOCK_WAIT_SECONDS = 10.0
 
+# Every engine Arcadarr makes. hide_parameters: a database error's text leaves
+# out the values that were being written, which can be a saved password or key
+# (SQLAlchemy otherwise adds "[parameters: ...]" to the message, and tracebacks
+# go to the log file, the Logs page and diagnostics).
+ENGINE_ARGS = {"future": True, "hide_parameters": True}
+
 
 def get_engine() -> Engine:
     """Return the module-level engine, creating it lazily."""
@@ -53,7 +59,7 @@ def get_engine() -> Engine:
         # waiting for a connection, the closes couldn't run, and everything
         # stalled until the 30 s pool timeout (live, Dec 12).
         if url.startswith("sqlite") and (":memory:" in url or "mode=memory" in url):
-            _engine = create_engine(url, future=True)  # one shared connection; no pool to size
+            _engine = create_engine(url, **ENGINE_ARGS)  # one shared connection; no pool to size
         elif url.startswith("sqlite"):
             # A write waits up to LOCK_WAIT_SECONDS for another one to finish
             # (SQLite has one writer at a time; its own default is 5 s), so a
@@ -62,7 +68,7 @@ def get_engine() -> Engine:
             # one event loop, and past this the 503 in main.py answers.
             _engine = create_engine(
                 url,
-                future=True,
+                **ENGINE_ARGS,
                 pool_size=20,
                 max_overflow=60,
                 connect_args={"timeout": LOCK_WAIT_SECONDS},
@@ -70,7 +76,7 @@ def get_engine() -> Engine:
         else:
             _engine = create_engine(
                 url,
-                future=True,
+                **ENGINE_ARGS,
                 pool_pre_ping=True,
                 pool_size=10,
                 max_overflow=40,

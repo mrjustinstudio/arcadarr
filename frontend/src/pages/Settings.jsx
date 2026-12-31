@@ -1,5 +1,5 @@
 import { CircleCheck, CircleX, X } from 'lucide-react';
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { THEMES, useTheme } from '../theme.js';
 import { COLOR_MODES, useColorMode } from '../colorMode.js';
 import { DENSITIES, useDensity } from '../density.js';
@@ -1820,32 +1820,46 @@ function SchedulesPane() {
   const { data: settings, refetch: refetchSettings } = useFetch('/api/settings');
   const [pending, setPending] = useState({});
   const [running, setRunning] = useState(null);
-  // A save at a time: the boxes wait while one runs (two at once clashed).
-  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(null);
+  // One save at a time, and none lost: a change made while a save runs (a
+  // tick right after typing an interval, whose blur started a save) is
+  // remembered and sent, with everything else, when that save ends.
+  const values = useRef({});
+  const busy = useRef(false);
+  const again = useRef(false);
 
   useEffect(() => {
-    if (!settings?.values) return;
-    setPending({
+    if (!settings?.values || busy.current) return;
+    const fresh = {
       'loops.queue_watcher.enabled': settings.values['loops.queue_watcher.enabled'] ?? '',
       'loops.grab_sweep.enabled':    settings.values['loops.grab_sweep.enabled'] ?? '',
       'schedules.queue_watcher':     settings.values['schedules.queue_watcher'] ?? '',
       'schedules.grab_sweep':        settings.values['schedules.grab_sweep'] ?? '',
-    });
+    };
+    values.current = fresh;
+    setPending(fresh);
   }, [settings]);
 
   async function save(updates) {
-    if (saving) return;
-    setPending((p) => ({ ...p, ...updates }));
-    setSaving(true);
+    values.current = { ...values.current, ...updates };
+    setPending(values.current);
+    if (busy.current) {
+      again.current = true;
+      return;
+    }
+    busy.current = true;
+    setError(null);
     try {
-      await fetch('/api/settings', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ values: { ...pending, ...updates } }),
-        credentials: 'include',
-      });
+      do {
+        again.current = false;
+        try {
+          await putJSON('/api/settings', { values: values.current });
+        } catch (e) {
+          setError(errorText(e));
+        }
+      } while (again.current);
     } finally {
-      setSaving(false);
+      busy.current = false;
     }
     refetchSettings();
     refetch();
@@ -1868,6 +1882,11 @@ function SchedulesPane() {
         <p className="font-mono text-xs mt-1" style={{ color: 'var(--color-ink-dim)' }}>
           {t("Background loops are off by default. Turn one on once you've configured the dependencies it needs (a download client for queue_watcher, an indexer + download client for grab_sweep).")}
         </p>
+        {error && (
+          <p className="text-xs mt-2" role="alert" style={{ color: 'var(--color-bad)' }}>
+            {error}
+          </p>
+        )}
       </div>
       {(loops ?? []).map((loop) => {
         const enabledKey = `loops.${loop.name}.enabled`;
@@ -1891,8 +1910,7 @@ function SchedulesPane() {
               <label className="flex items-center gap-2">
                 <input
                   type="checkbox"
-                  checked={loop.enabled}
-                  disabled={saving}
+                  checked={pending[enabledKey] ? pending[enabledKey] === 'true' : loop.enabled}
                   onChange={(e) =>
                     save({ [enabledKey]: e.target.checked ? 'true' : 'false' })
                   }
@@ -1906,7 +1924,6 @@ function SchedulesPane() {
                 <input
                   type="number"
                   defaultValue={loop.interval_seconds}
-                  disabled={saving}
                   onBlur={(e) => save({ [intervalKey]: e.target.value })}
                   className="px-2 py-1 w-24 rounded-sm surface text-sm outline-hidden"
                   style={{ color: 'var(--color-ink)' }}

@@ -354,8 +354,13 @@ newest full release, until 0.12.0 itself.
   discovered games (the loop and Run now at once), and the main library
   folder, which is now made at start-up instead of by the first page that
   reads the folder list. Any clash left answers 409, "This was changed at the
-  same moment. Try again.", and is logged as an error. The Schedules boxes
-  wait while a save runs. Found by ZAP.
+  same moment. Try again.", and is logged as an error. Found by ZAP.
+- **Settings > Schedules**: a tick made right after typing an interval is no
+  longer lost (it's sent when the interval's save ends), and a save the
+  server refuses now says why.
+- **Database errors in the log no longer show the values being saved**, which
+  could be a password or API key being saved when the error happened (the
+  log file and the Logs page).
 - Phones and touch screens: every button, the sidebar group's links in the
   menu, the Library filter, the log search and the choice box in a
   confirmation are at least 44 px tall.
