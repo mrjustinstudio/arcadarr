@@ -15,6 +15,19 @@ and Cardigann indexers, 11 download clients, 20 notification channels,
 quality profiles, ROM patching, archive handling, encrypted backups, a
 setup wizard, six themes and the RetroCouch API for the Apple TV app.
 
+## [0.12.0-beta.2] — 2026-12-31 (beta)
+
+**Image tags:** `:0.12.0-beta.2` and `:beta`. `:latest` stays on 0.11.1.
+
+### Fixed
+- **The Python package is on the release again:** 0.12.0-beta.1's release
+  stopped before its sdist and wheel were uploaded. Its check that both carry
+  the web app piped a file list into `grep -q`, and the broken pipe that gives
+  counted as a failure. Each list now goes to a file first, here and in the
+  release's other checks, CI's image check and the API fuzzer's sign-in
+  check, which could miss a failed sign-in the same way. Nothing in the app
+  changed.
+
 ## [0.12.0-beta.1] — 2026-12-30 (beta)
 
 **Image tags:** `:0.12.0-beta.1` and `:beta`. `:latest` stays on 0.11.1, the

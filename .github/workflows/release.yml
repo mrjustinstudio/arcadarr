@@ -445,16 +445,21 @@ jobs:
         working-directory: backend
         run: |
           hatch build -t sdist -t wheel
-          # Both must carry the web app.
-          tar -tzf dist/*.tar.gz | grep -q '/arcadarr/static/index.html$'
-          unzip -l dist/*.whl | grep -q 'arcadarr/static/index.html$'
+          # Both must carry the web app. Each list goes to a file first: piped
+          # into grep -q, which stops at the first match, tar got a broken pipe
+          # and pipefail failed the step (v0.12.0-beta.1).
+          tar -tzf dist/*.tar.gz > "$RUNNER_TEMP/sdist.txt"
+          grep -q '/arcadarr/static/index.html$' "$RUNNER_TEMP/sdist.txt"
+          unzip -l dist/*.whl > "$RUNNER_TEMP/wheel.txt"
+          grep -q 'arcadarr/static/index.html$' "$RUNNER_TEMP/wheel.txt"
       - name: Compute sha256
         id: sha
         working-directory: backend/dist
         # Python writes a beta's version its own way (0.12.0-beta.1 is
         # arcadarr-0.12.0b1.tar.gz), so the file name comes from the build.
         run: |
-          file=$(ls *.tar.gz | head -n 1)
+          files=(*.tar.gz)  # no pipe to cut short (see "Build sdist and wheel")
+          file=${files[0]}
           echo "filename=$file" >> "$GITHUB_OUTPUT"
           echo "sha256=$(sha256sum "$file" | awk '{print $1}')" >> "$GITHUB_OUTPUT"
       - name: Put them on the release
@@ -685,11 +690,12 @@ jobs:
           # Confirm the entry point boots and the help text lists the
           # subcommands we expect. Run with a tmp data dir so the
           # container doesn't try to write to a missing /data mount.
+          # (to a file, then grep: see "Build sdist and wheel")
           docker run --rm \
             -e ARCADARR_DATA_DIR=/tmp/arcadarr-smoke \
-            "${IMAGE}:${VERSION}" arcadarr --help \
-              | tee /dev/stderr \
-              | grep -qE "(serve|reset-auth|backup|platforms|migrate-db)"
+            "${IMAGE}:${VERSION}" arcadarr --help > "$RUNNER_TEMP/help.txt"
+          cat "$RUNNER_TEMP/help.txt"
+          grep -qE "(serve|reset-auth|backup|platforms|migrate-db)" "$RUNNER_TEMP/help.txt"
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -711,9 +717,10 @@ jobs:
           /tmp/smoke-venv/bin/pip install "/tmp/${FILENAME}"
 
           # Confirm the console_scripts entry point exists and runs.
-          /tmp/smoke-venv/bin/arcadarr --help \
-            | tee /dev/stderr \
-            | grep -qE "(serve|reset-auth|backup)"
+          # (to a file, then grep: see "Build sdist and wheel")
+          /tmp/smoke-venv/bin/arcadarr --help > /tmp/help.txt
+          cat /tmp/help.txt
+          grep -qE "(serve|reset-auth|backup)" /tmp/help.txt
 
           # Confirm the web app came along (without it the install serves
           # the API only).

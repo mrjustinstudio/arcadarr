@@ -191,8 +191,10 @@ jobs:
         run: docker build -t arcadarr-ci .
       - name: The image starts and knows its commands
         run: |
-          docker run --rm -e ARCADARR_DATA_DIR=/tmp/arcadarr-ci arcadarr-ci arcadarr --help \
-            | grep -q reset-auth
+          # To a file, then grep -q: piped into grep -q, which stops at the first
+          # match, the writer can get a broken pipe that pipefail counts.
+          docker run --rm -e ARCADARR_DATA_DIR=/tmp/arcadarr-ci arcadarr-ci arcadarr --help > "$RUNNER_TEMP/help.txt"
+          grep -q reset-auth "$RUNNER_TEMP/help.txt"
       - name: The image serves the web app
         run: |
           docker run --rm --entrypoint test arcadarr-ci -f /app/backend/arcadarr/static/index.html
