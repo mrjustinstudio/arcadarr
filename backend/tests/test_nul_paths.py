@@ -51,6 +51,7 @@ def test_moving_over_folders(client, raw):
     assert r.status_code == 400 and "NUL" in r.json()["detail"]
 
 
+@pytest.mark.requires_sqlite  # Postgres can't hold a NUL, so it can't be saved there
 def test_a_saved_library_folder_with_a_nul_is_as_if_none(monkeypatch):
     from arcadarr import runtime_config
     from arcadarr.config import settings

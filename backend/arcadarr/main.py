@@ -575,6 +575,29 @@ def create_app() -> FastAPI:
             status_code=422,
         )
 
+    # The driver's own refusals of a value, on Postgres (SQLite takes them all;
+    # these never reach it):
+    # - a whole number past what the column holds (22003): the 422 SQLite
+    #   gives a number past 2**63 - 1 (_too_big), since 64-bit columns
+    #   (models.WHOLE_NUMBER) leave only those, apart from a database made
+    #   before them;
+    # - text with a NUL in it, which Postgres can't hold: a 400 in words;
+    # - text longer than its column (22001): a 422 in words.
+    # Anything else stays a 500 (or a 503 when busy, db.is_busy).
+    from sqlalchemy.exc import DataError as _Refused
+
+    @app.exception_handler(_Refused)
+    async def _refused(request, exc):
+        orig = exc.orig if exc.orig is not None else exc
+        state = getattr(orig, "sqlstate", None) or ""
+        if state == "22003":
+            return await _too_big(request, exc)
+        if "cannot contain NUL" in str(orig):
+            return _TooBigResponse({"detail": tr("Text can't contain a NUL character.")}, status_code=400)
+        if state == "22001":
+            return _TooBigResponse({"detail": tr("Some of that text is too long to save.")}, status_code=422)
+        return await _db_busy(request, exc)
+
     # A typed path with a NUL in it (typed_path.py), wherever it's met: a 400
     # in its own words, not the 500 Linux's ValueError was.
     from .typed_path import NotAPath
@@ -591,7 +614,7 @@ def create_app() -> FastAPI:
     from sqlalchemy.exc import DBAPIError as _DbError
     from sqlalchemy.exc import TimeoutError as _PoolFull
 
-    from .db import is_busy
+    from .db import error_words, is_busy
 
     async def _db_busy(request, exc):
         if not is_busy(exc):
@@ -600,7 +623,7 @@ def create_app() -> FastAPI:
             "%s %s: the database was busy or briefly gone: %s",
             request.method,
             request.url.path,
-            getattr(exc, "orig", None) or exc,
+            error_words(exc),
         )
         return _TooBigResponse(
             {"detail": tr("Arcadarr is busy saving something else. Try again in a moment.")},
@@ -619,7 +642,12 @@ def create_app() -> FastAPI:
     @app.exception_handler(_Clash)
     async def _clash(request, exc):
         logging.getLogger("arcadarr").error(
-            "%s %s: two writes clashed: %s", request.method, request.url.path, exc.orig, exc_info=exc
+            # The traceback is redacted on its way to the log (logbuffer.redact).
+            "%s %s: two writes clashed: %s",
+            request.method,
+            request.url.path,
+            error_words(exc),
+            exc_info=exc,
         )
         return _TooBigResponse(
             {"detail": tr("This was changed at the same moment. Try again.")}, status_code=409

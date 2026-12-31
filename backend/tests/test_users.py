@@ -498,6 +498,14 @@ def test_a_removed_persons_cookie_doesnt_open_the_next_persons_account(signin_on
         users.delete_user(s, users.SYSTEM, old.id)
     with SessionLocal() as s:
         new = users.add_user(s, users.SYSTEM, "new-person", "new-person-pass", new_role)
+        if new.id != old.id:  # Postgres never gives an id again: do it by hand
+            from sqlalchemy import update
+
+            from arcadarr.models import User
+
+            s.execute(update(User).where(User.id == new.id).values(id=old.id))
+            s.commit()
+            new = s.get(User, old.id)
         assert new.id == old.id  # the id really is given again
         assert new.session_version != 1
     client.cookies.clear()

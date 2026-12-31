@@ -62,3 +62,66 @@ def test_migrate_db_copies_rows_to_target(client, capsys, tmp_path, sample_game)
         rows = s.scalars(select(Game)).all()
         assert len(rows) == 1
         assert rows[0].title == sample_game.title
+
+
+def test_migrate_db_copies_the_migrations_done_and_checks_the_counts(client, capsys, tmp_path, sample_game):
+    """Without the migrations' own table the first start on the target ran
+    every migration again over the copied rows."""
+    from sqlalchemy import create_engine
+
+    from arcadarr import migrations
+
+    target_url = f"sqlite:///{tmp_path / 'target.db'}"
+    rc, out, err = _run(capsys, ["migrate-db", "--to", target_url, "--yes"])
+    assert rc == 0, err
+    assert migrations.current_version(create_engine(target_url)) == migrations.latest_version()
+    assert "don't match" not in err
+
+
+def test_migrate_db_never_prints_the_targets_password(client, capsys):
+    rc, out, err = _run(
+        capsys, ["migrate-db", "--to", "postgresql+psycopg://arcadarr:MADEUPPASSWORD@127.0.0.1:1/x", "--yes"]
+    )
+    assert rc == 1
+    assert "MADEUPPASSWORD" not in out + err
+    assert "***" in out
+
+
+def test_values_postgres_would_refuse_stop_the_move_first(monkeypatch):
+    """SQLite keeps text of any length, a NUL and any whole number; the
+    target's own columns decide, and nothing is copied while one doesn't fit."""
+    from types import SimpleNamespace
+
+    import sqlalchemy
+    from sqlalchemy import BigInteger, Integer, String, Text
+
+    from arcadarr.models import DatSource, Game
+
+    live = {
+        "dat_source": [
+            {"name": "id", "type": Integer()},
+            {"name": "name", "type": String(64)},
+            {"name": "url", "type": Text()},
+            {"name": "last_status", "type": String(64)},
+        ],
+        "game": [{"name": "id", "type": Integer()}, {"name": "title", "type": String(255)}],
+    }
+    monkeypatch.setattr(sqlalchemy, "inspect", lambda e: SimpleNamespace(get_columns=lambda t: live[t]))
+    target = SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
+    rows = {
+        "dat_source": [
+            {"id": 1, "name": "a" * 300, "url": "u" * 5000, "last_status": "s" * 900},
+            {"id": 2, "name": "fine", "url": "x\x00y"},
+        ],
+        "game": [{"id": 2**31, "title": "t" * 900}],
+    }
+    out = cli._values_that_dont_fit(target, [DatSource.__table__, Game.__table__], rows)
+    assert out == [
+        "dat_source.name (row 1): 300 characters; the column holds 64",
+        "dat_source.url (row 2): has a NUL character, which Postgres can't hold",
+        f"game.id (row {2**31}): {2**31} is past what the column holds",
+    ]
+    # A text column holds any length; last_status and title are cut to fit
+    # on the way in (models.Clipped). A 64-bit column takes the id:
+    live["game"][0]["type"] = BigInteger()
+    assert cli._values_that_dont_fit(target, [Game.__table__], rows) == []

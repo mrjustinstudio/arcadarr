@@ -437,5 +437,7 @@
   "Give the source a shorter name.": "Dê um nome mais curto à fonte.",
   "Give the file a shorter, plain name.": "Dê ao arquivo um nome mais curto e simples.",
   "The registry address needs fixing in Settings > Indexers: {why}": "O endereço do registro precisa ser corrigido em Configurações > Indexadores: {why}",
-  "This was changed at the same moment. Try again.": "Isso foi alterado no mesmo momento. Tente de novo."
+  "This was changed at the same moment. Try again.": "Isso foi alterado no mesmo momento. Tente de novo.",
+  "Text can't contain a NUL character.": "O texto não pode conter um caractere NUL.",
+  "Some of that text is too long to save.": "Parte desse texto é longa demais para salvar."
 }

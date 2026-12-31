@@ -207,7 +207,9 @@ async def login(payload: LoginIn, request: Request, response: Response) -> dict:
     def check():
         with SessionLocal() as s:
             if name == "" and users.count_users(s) > 1:
-                users.authenticate(s, "\0", payload.password)  # same work, no answer
+                # Same work, no answer: a name longer than any name can be is
+                # never found (not a NUL, which Postgres can't be sent).
+                users.authenticate(s, "-" * (users.MAX_NAME + 1), payload.password)
                 return None
             u = users.authenticate(s, name, payload.password)
             return (security.issue_session_cookie(u), u.username) if u else None

@@ -333,8 +333,14 @@ def cmd_migrate_db(args) -> int:
         print("--to URL matches the current database. Nothing to do.")
         return 0
 
+    from sqlalchemy.engine import make_url
+
+    try:
+        shown_target = make_url(args.to).render_as_string(hide_password=True)
+    except Exception:
+        shown_target = "(an address that can't be read)"
     print(f"Source: {source_url}")
-    print(f"Target: {args.to}")
+    print(f"Target: {shown_target}")  # never the password
     if not args.yes:
         confirm = input("Proceed? [y/N] ").strip().lower()
         if confirm not in ("y", "yes"):
@@ -349,29 +355,68 @@ def cmd_migrate_db(args) -> int:
         print(f"Could not build engine for target URL: {e}", file=sys.stderr)
         return 1
 
+    from sqlalchemy import func, select
+
+    from . import migrations
+
     # Create schema on the target.
     print("Creating schema on target…")
-    Base.metadata.create_all(target_engine)
-    db_module._add_missing_columns(target_engine)
+    try:
+        Base.metadata.create_all(target_engine)
+        db_module._add_missing_columns(target_engine)
+        migrations._meta.create_all(target_engine)
+    except Exception as e:
+        print(f"Could not reach the target database: {db_module.error_words(e)}", file=sys.stderr)
+        return 1
 
-    # Copy in dependency order so foreign keys resolve.
-    tables_in_order = list(Base.metadata.sorted_tables)
+    # Copy in dependency order so foreign keys resolve. The migrations' own
+    # table goes too: without it the first start on the target would run
+    # every migration again over the copied rows.
+    tables_in_order = list(Base.metadata.sorted_tables) + [migrations.schema_migrations]
+
+    with _Session(source_engine) as src:
+        source_rows = {t.name: [dict(r) for r in src.execute(t.select()).mappings()] for t in tables_in_order}
+
+    # Every value checked against the target's own columns first: SQLite
+    # keeps text of any length, a NUL and any whole number, where Postgres
+    # refuses them. Nothing is copied when one doesn't fit.
+    problems = _values_that_dont_fit(target_engine, tables_in_order, source_rows)
+    if problems:
+        print("\nThese values don't fit the target database:", file=sys.stderr)
+        for line in problems[:30]:
+            print(f"  {line}", file=sys.stderr)
+        if len(problems) > 30:
+            print(f"  … and {len(problems) - 30} more", file=sys.stderr)
+        print("Nothing was copied. Change those in Arcadarr first, then run this again.", file=sys.stderr)
+        return 1
 
     summary: dict[str, int] = {}
-    with _Session(source_engine) as src, _Session(target_engine) as dst:
+    with _Session(target_engine) as dst:
         for table in tables_in_order:
-            rows = list(src.execute(table.select()).mappings())
-            if not rows:
-                summary[table.name] = 0
-                continue
+            rows = source_rows[table.name]
             # Wipe target table (we expect an empty target; this just
             # makes the operation idempotent if you re-run after
             # interrupting).
             dst.execute(table.delete())
-            dst.execute(insert(table), [dict(r) for r in rows])
+            if rows:
+                dst.execute(insert(table), rows)
             summary[table.name] = len(rows)
-            print(f"  {table.name}: {len(rows)} rows")
+            if rows:
+                print(f"  {table.name}: {len(rows)} rows")
         dst.commit()
+
+    # Every table holds what the source held.
+    with _Session(target_engine) as dst:
+        wrong = [
+            f"{t.name}: {got} of {summary[t.name]}"
+            for t in tables_in_order
+            if (got := dst.scalar(select(func.count()).select_from(t))) != summary[t.name]
+        ]
+    if wrong:
+        print("\nThe row counts don't match after copying:", file=sys.stderr)
+        for line in wrong:
+            print(f"  {line}", file=sys.stderr)
+        return 1
 
     # Postgres tables with serial PKs need their sequences bumped past
     # the highest copied id so subsequent INSERTs don't collide.
@@ -392,6 +437,46 @@ def cmd_migrate_db(args) -> int:
     print("  2. Restart Arcadarr.")
     print("  3. (Optional) Verify by browsing the UI; the live row counts should match.")
     return 0
+
+
+_INT_RANGE = {"SMALLINT": 2**15, "INTEGER": 2**31, "BIGINT": 2**63}
+
+
+def _values_that_dont_fit(target_engine, tables, source_rows: dict[str, list[dict]]) -> list[str]:
+    """Each source value the target's column would refuse, in words: text
+    longer than the column (unless the model cuts it, models.Clipped), text
+    with a NUL on Postgres, or a whole number past the column's range."""
+    from sqlalchemy import inspect
+
+    from .models import Clipped
+
+    insp = inspect(target_engine)
+    postgres = target_engine.dialect.name == "postgresql"
+    out: list[str] = []
+    for table in tables:
+        rows = source_rows[table.name]
+        if not rows:
+            continue
+        live = {c["name"]: c["type"] for c in insp.get_columns(table.name)}
+        for col in table.columns:
+            kind = live.get(col.name)
+            if kind is None:
+                continue
+            length = getattr(kind, "length", None)
+            if isinstance(col.type, Clipped) or not postgres:
+                length = None  # cut to fit on the way in; SQLite keeps any length
+            limit = _INT_RANGE.get(type(kind).__name__.upper()) if postgres else None
+            for row in rows:
+                v = row.get(col.name)
+                where = f"{table.name}.{col.name} (row {row.get('id', '?')})"
+                if isinstance(v, str):
+                    if length and len(v) > length:
+                        out.append(f"{where}: {len(v)} characters; the column holds {length}")
+                    if postgres and "\x00" in v:
+                        out.append(f"{where}: has a NUL character, which Postgres can't hold")
+                elif isinstance(v, int) and not isinstance(v, bool) and limit and not -limit <= v < limit:
+                    out.append(f"{where}: {v} is past what the column holds")
+    return out
 
 
 def _pg_seq_reset_sql(table_name: str):

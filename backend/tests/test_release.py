@@ -257,3 +257,23 @@ def test_changing_a_workflow_or_its_script_runs_the_tests():
         paths = triggers[event]["paths"]
         assert paths[0] == "**", event
         assert not any(p.startswith("!.github") for p in paths), event
+
+
+def test_no_step_pipes_into_a_command_that_stops_early():
+    """Under pipefail, `x | grep -q` (or head) can fail with grep's match in
+    hand: grep stops at the first match, x gets a broken pipe, and the step
+    fails, or an `if` comes out false (v0.12.0-beta.1 lost its Python
+    package this way). Writing to a file first is the way here; grep's
+    output sent to /dev/null stops early too."""
+    import re
+
+    workflows = Path(__file__).resolve().parents[2] / ".github" / "workflows"
+    bad = []
+    for wf in sorted(workflows.glob("*.yml")):
+        joined = re.sub(r"\\\n\s*", " ", wf.read_text(encoding="utf-8"))  # continuation lines
+        for line in joined.splitlines():
+            if line.lstrip().startswith("#"):
+                continue
+            if re.search(r"\|\s*(grep\s+-[a-zA-Z]*[qm]|grep\b[^|]*>\s*/dev/null|head\b)", line):
+                bad.append(f"{wf.name}: {line.strip()}")
+    assert not bad, bad

@@ -108,6 +108,19 @@ def _postgres_args(url: str) -> dict:
 BUSY_SQLSTATES = frozenset({"55P03", "40P01", "40001", "57014", "25P03", "57P01", "57P02", "57P03"})
 
 
+def error_words(exc: BaseException) -> str:
+    """A database error in a line that's safe to log: Postgres's own summary
+    and constraint name, never its DETAIL (the values, see logbuffer.redact)
+    or the statement. Other drivers: the first line of the driver's text."""
+    orig = getattr(exc, "orig", None) or exc
+    diag = getattr(orig, "diag", None)
+    primary = getattr(diag, "message_primary", None) if diag is not None else None
+    if primary:
+        constraint = getattr(diag, "constraint_name", None)
+        return f"{primary} ({constraint})" if constraint else primary
+    return (str(orig).strip().splitlines() or [type(orig).__name__])[0]
+
+
 def is_busy(exc: BaseException) -> bool:
     """True when a database error means "busy, or briefly gone: try again",
     on SQLite (a locked file) or Postgres (BUSY_SQLSTATES, a lost connection,

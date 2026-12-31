@@ -100,3 +100,66 @@ def test_postgres_gets_a_lock_time_limit_and_keeps_pgoptions(monkeypatch):
         "options": "-c lock_timeout=10000 -c idle_in_transaction_session_timeout=60000"
     }
     assert db._postgres_args("mysql://a@h/d") == {}
+
+
+@pytest.mark.parametrize(
+    ("orig", "status", "words"),
+    [
+        (_PgError("22003", "integer out of range"), 422, "A number is too big."),
+        (Exception("PostgreSQL text fields cannot contain NUL (0x00) bytes"), 400, "NUL"),
+        (_PgError("22001", "value too long for type character varying(64)"), 422, "too long"),
+    ],
+    ids=["number out of range", "NUL", "too long"],
+)
+def test_values_postgres_refuses_are_answered_in_words(client, monkeypatch, orig, status, words):
+    from fastapi.testclient import TestClient
+
+    from arcadarr.api import settings as settings_api
+    from arcadarr.main import create_app
+
+    def refused(*a, **k):
+        raise sa_exc.DataError("INSERT", {}, orig)
+
+    monkeypatch.setattr(settings_api.runtime_config, "write", refused)
+    with TestClient(create_app(), raise_server_exceptions=False) as c:
+        r = c.put("/api/settings", json={"values": {"schedules.queue_watcher": "60"}})
+    assert r.status_code == status
+    assert words in r.json()["detail"]
+
+
+def test_any_other_refused_value_is_still_a_500(client, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from arcadarr.api import settings as settings_api
+    from arcadarr.main import create_app
+
+    def refused(*a, **k):
+        raise sa_exc.DataError("INSERT", {}, _PgError("22P02", "invalid input syntax"))
+
+    monkeypatch.setattr(settings_api.runtime_config, "write", refused)
+    with TestClient(create_app(), raise_server_exceptions=False) as c:
+        assert c.put("/api/settings", json={"values": {"schedules.queue_watcher": "60"}}).status_code == 500
+
+
+def test_whole_numbers_are_64_bits_on_postgres_and_unchanged_on_sqlite():
+    from sqlalchemy.dialects import postgresql, sqlite
+    from sqlalchemy.schema import CreateTable
+
+    from arcadarr.models import Game
+
+    pg = str(CreateTable(Game.__table__).compile(dialect=postgresql.dialect()))
+    assert "id BIGSERIAL" in pg and "platform_id BIGINT" in pg
+    lite = str(CreateTable(Game.__table__).compile(dialect=sqlite.dialect()))
+    assert "id INTEGER NOT NULL" in lite and "BIGINT" not in lite.split("platform_id", 1)[1].split(",", 1)[0]
+
+
+def test_outside_text_is_cut_to_fit_on_postgres_only():
+    from sqlalchemy.dialects import postgresql, sqlite
+
+    from arcadarr.models import Grab
+
+    col = Grab.__table__.c.release_title.type
+    long = "r" * 2000
+    assert col.process_bind_param(long, postgresql.dialect()) == "r" * 512
+    assert col.process_bind_param(long, sqlite.dialect()) == long
+    assert col.process_bind_param(None, postgresql.dialect()) is None

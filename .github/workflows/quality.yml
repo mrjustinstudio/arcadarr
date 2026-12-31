@@ -197,7 +197,11 @@ jobs:
             --suppress-health-check all \
             --report junit --report-dir "$RUNNER_TEMP/schemathesis" \
             2>&1 | tee "$RUNNER_TEMP/schemathesis.log"
-          if sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/schemathesis.log" | grep -q "Authentication failed"; then
+          # Into a file, then grep -q: a pipe into grep -q can come out false
+          # under pipefail even when the words are there (grep stops at the
+          # first match and sed gets a broken pipe).
+          sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/schemathesis.log" > "$RUNNER_TEMP/schemathesis.txt"
+          if grep -q "Authentication failed" "$RUNNER_TEMP/schemathesis.txt"; then
             echo "::error::Schemathesis says sign-in failed: routes answered only 401/403, so they weren't really tried."
             exit 1
           fi

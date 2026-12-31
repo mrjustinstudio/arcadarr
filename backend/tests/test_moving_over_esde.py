@@ -303,7 +303,8 @@ def test_upload_preview_confirm_and_the_upload_is_deleted(client, tmp_path, isol
     assert csv_text.startswith("title,system,what,value,why") and "0.8" in csv_text
     from arcadarr.services import backup
 
-    assert backup.list_backups()  # a backup before saving
+    # A backup before saving (on Postgres Arcadarr makes none: pg_dump's job).
+    assert backup.list_backups() or backup.external_database()
 
 
 def test_cancel_deletes_the_upload(client, tmp_path, isolated_data_dir):

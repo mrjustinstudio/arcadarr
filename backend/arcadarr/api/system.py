@@ -365,6 +365,9 @@ def wizard_complete(payload: WizardComplete) -> WizardState:
             runtime_config.set_value("library.template", profile.template)
     library = None
     if payload.library_root:
+        from ..typed_path import typed
+
+        typed(payload.library_root)  # a NUL is a 400 before anything is saved
         runtime_config.set_value("library.root", payload.library_root)
         from ..services import library_dir
 

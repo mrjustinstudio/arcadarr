@@ -47,10 +47,29 @@ _REDACTIONS = (
 )
 
 
+# Postgres's DETAIL line repeats the values: "Key (key)=(...) already exists",
+# or "Failing row contains (...)" with the whole row, which can hold a saved
+# password or key. hide_parameters (db.ENGINE_ARGS) can't reach it: it's the
+# server's own text, in the error and so in every traceback. The line up to
+# the next part of the error (SQLAlchemy's [SQL: ...], HINT, CONTEXT, its
+# "Background on this error" link), the next traceback of a chained one (the
+# driver's own error comes first, with no [SQL after its DETAIL, and the
+# traceback after it holds Arcadarr's file and line), or the end is left out.
+_PG_DETAIL = re.compile(
+    r"(?ms)^DETAIL:.*?(?=^\[SQL|^HINT:|^CONTEXT:|^\(Background on this error"
+    r"|^\n(?:The above exception was the direct cause|During handling of the above exception)"
+    r"|^Traceback \(most recent call last\)|\Z)"
+)
+DETAIL_LEFT_OUT = "DETAIL: (left out: it can hold the values being saved)\n"
+
+
 def redact(text: str) -> str:
-    """Replace secret values in ``text`` with ``***``."""
+    """Replace secret values in ``text`` with ``***``, and leave out a Postgres
+    error's DETAIL (_PG_DETAIL)."""
     if not text:
         return text
+    if "DETAIL:" in text:
+        text = _PG_DETAIL.sub(DETAIL_LEFT_OUT, text)
     for rx in _REDACTIONS:
         text = rx.sub(lambda m: m.group(1) + m.group(2) + "***", text)
     return text

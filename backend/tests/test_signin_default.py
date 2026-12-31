@@ -298,6 +298,7 @@ def test_the_owners_old_cookie_works_after_the_update(isolated_data_dir):
         assert c.get("/api/games").status_code == 200
 
 
+@pytest.mark.requires_sqlite  # backups are SQLite's only (pg_dump on Postgres)
 def test_restoring_a_backup_from_0_11_0_turns_sign_in_back_on(isolated_data_dir):
     from arcadarr.services import backup
 
