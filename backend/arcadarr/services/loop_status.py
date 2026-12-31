@@ -27,6 +27,12 @@ _runs: dict[str, deque[LoopRun]] = {}
 _next_run_at: dict[str, float] = {}
 
 
+def _redact(text: str) -> str:
+    from .logbuffer import redact
+
+    return redact(text)
+
+
 def record_run(
     name: str,
     *,
@@ -40,7 +46,9 @@ def record_run(
         started_at=started_at if started_at is not None else finished,
         finished_at=finished,
         ok=ok,
-        message=message,
+        # Shown on the Schedules panel; a loop's message is often an error's
+        # own text (a saved secret, a Postgres DETAIL): redacted like the log.
+        message=_redact(message) if message else message,
         detail=detail or {},
     )
     bucket = _runs.setdefault(name, deque(maxlen=KEEP_LAST))

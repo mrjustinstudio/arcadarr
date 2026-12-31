@@ -111,6 +111,12 @@ def cmd_add(args) -> int:
                 print(f"Unknown platform: {args.platform}", file=sys.stderr)
                 return 2
 
+    from .models import MAX_TITLE, title_fits
+
+    if args.manual and not title_fits(args.title):
+        print(f"A game's title can be at most {MAX_TITLE} characters.", file=sys.stderr)
+        return 2
+
     candidates = metadata.search_metadata(args.title, platform_slug=args.platform)
     if not candidates:
         print("No metadata candidates. Use --manual to create without provider linkage.", file=sys.stderr)
@@ -333,13 +339,14 @@ def cmd_migrate_db(args) -> int:
         print("--to URL matches the current database. Nothing to do.")
         return 0
 
+    from sqlalchemy.engine import make_url
+
+    try:
+        shown_target = make_url(args.to).render_as_string(hide_password=True)
+    except Exception:
+        shown_target = "(an address that can't be read)"
     print(f"Source: {source_url}")
-    print(f"Target: {args.to}")
-    if not args.yes:
-        confirm = input("Proceed? [y/N] ").strip().lower()
-        if confirm not in ("y", "yes"):
-            print("Aborted.")
-            return 0
+    print(f"Target: {shown_target}")  # never the password
 
     try:
         from .db import ENGINE_ARGS
@@ -349,29 +356,103 @@ def cmd_migrate_db(args) -> int:
         print(f"Could not build engine for target URL: {e}", file=sys.stderr)
         return 1
 
+    from sqlalchemy import func, select
+
+    from . import migrations
+
+    # Look at the target before changing anything in it.
+    try:
+        held = _what_the_target_holds(target_engine)
+    except Exception as e:
+        print(f"Could not reach the target database: {db_module.error_words(e)}", file=sys.stderr)
+        return 1
+    if held["foreign"]:
+        print(
+            "The target has tables with Arcadarr's names but isn't an Arcadarr database: "
+            + ", ".join(held["foreign"])
+            + ".\nIt belongs to something else. Nothing was changed. Give an empty database.",
+            file=sys.stderr,
+        )
+        return 1
+    replace = bool(getattr(args, "replace", False))
+    if held["rows"] and not replace:
+        print(
+            "The target already holds an Arcadarr database: "
+            + _counts_in_words(held["rows"])
+            + ".\nNothing was changed. To empty it and copy this one over it, run again with --replace.",
+            file=sys.stderr,
+        )
+        return 1
+    if not args.yes:
+        question = (
+            f"Empty the target ({_counts_in_words(held['rows'])}) and copy this database over it? [y/N] "
+            if held["rows"]
+            else "Copy this database to the target? [y/N] "
+        )
+        if input(question).strip().lower() not in ("y", "yes"):
+            print("Aborted. Nothing was changed.")
+            return 0
+
     # Create schema on the target.
     print("Creating schema on target…")
-    Base.metadata.create_all(target_engine)
-    db_module._add_missing_columns(target_engine)
+    try:
+        Base.metadata.create_all(target_engine)
+        db_module._add_missing_columns(target_engine)
+        migrations._meta.create_all(target_engine)
+    except Exception as e:
+        print(f"Could not reach the target database: {db_module.error_words(e)}", file=sys.stderr)
+        return 1
 
-    # Copy in dependency order so foreign keys resolve.
-    tables_in_order = list(Base.metadata.sorted_tables)
+    # Copy in dependency order so foreign keys resolve. The migrations' own
+    # table goes too: without it the first start on the target would run
+    # every migration again over the copied rows.
+    tables_in_order = list(Base.metadata.sorted_tables) + [migrations.schema_migrations]
+
+    with _Session(source_engine) as src:
+        source_rows = {t.name: [dict(r) for r in src.execute(t.select()).mappings()] for t in tables_in_order}
+
+    # Every value checked against the target's own columns first: SQLite
+    # keeps text of any length, a NUL and any whole number, where Postgres
+    # refuses them. Nothing is copied when one doesn't fit.
+    problems = _values_that_dont_fit(target_engine, tables_in_order, source_rows)
+    if problems:
+        print("\nThese values don't fit the target database:", file=sys.stderr)
+        for line in problems[:30]:
+            print(f"  {line}", file=sys.stderr)
+        if len(problems) > 30:
+            print(f"  … and {len(problems) - 30} more", file=sys.stderr)
+        print("Nothing was copied. Change those in Arcadarr first, then run this again.", file=sys.stderr)
+        return 1
 
     summary: dict[str, int] = {}
-    with _Session(source_engine) as src, _Session(target_engine) as dst:
+    with _Session(target_engine) as dst:
+        # Only with --replace does the target hold rows here. Children before
+        # parents, or a foreign key refuses the delete. One transaction with
+        # the copy: a run that stops part way leaves the target as it was.
+        if held["rows"]:
+            for table in reversed(tables_in_order):
+                dst.execute(table.delete())
         for table in tables_in_order:
-            rows = list(src.execute(table.select()).mappings())
-            if not rows:
-                summary[table.name] = 0
-                continue
-            # Wipe target table (we expect an empty target; this just
-            # makes the operation idempotent if you re-run after
-            # interrupting).
-            dst.execute(table.delete())
-            dst.execute(insert(table), [dict(r) for r in rows])
+            rows = source_rows[table.name]
+            if rows:
+                dst.execute(insert(table), rows)
             summary[table.name] = len(rows)
-            print(f"  {table.name}: {len(rows)} rows")
+            if rows:
+                print(f"  {table.name}: {len(rows)} rows")
         dst.commit()
+
+    # Every table holds what the source held.
+    with _Session(target_engine) as dst:
+        wrong = [
+            f"{t.name}: {got} of {summary[t.name]}"
+            for t in tables_in_order
+            if (got := dst.scalar(select(func.count()).select_from(t))) != summary[t.name]
+        ]
+    if wrong:
+        print("\nThe row counts don't match after copying:", file=sys.stderr)
+        for line in wrong:
+            print(f"  {line}", file=sys.stderr)
+        return 1
 
     # Postgres tables with serial PKs need their sequences bumped past
     # the highest copied id so subsequent INSERTs don't collide.
@@ -388,10 +469,113 @@ def cmd_migrate_db(args) -> int:
         f"{sum(1 for v in summary.values() if v)} tables."
     )
     print("\nNext steps:")
-    print(f"  1. Set ARCADARR_DATABASE_URL={args.to}")
+    # Not the address itself: it holds the password.
+    print("  1. Set ARCADARR_DATABASE_URL to the address you gave --to.")
     print("  2. Restart Arcadarr.")
     print("  3. (Optional) Verify by browsing the UI; the live row counts should match.")
     return 0
+
+
+# Tables every Arcadarr database has had since its first version.
+_ALWAYS_THERE = ("platform", "game", "edition", "grab", "setting", "quality_profile")
+
+
+def _what_the_target_holds(engine) -> dict:
+    """What's in the target already, before anything is made there.
+
+    ``foreign``: tables with Arcadarr's names that aren't Arcadarr's: never
+    touched, not even by --replace or create_all. ``rows``: our tables that
+    hold rows, by name, in an Arcadarr database.
+
+    The name alone proves nothing (Rails, golang-migrate and dbmate keep a
+    ``schema_migrations`` too, and ``users`` is common). An Arcadarr database
+    has our migrations table with exactly its columns and every table of
+    ours from the first version; its other tables may have fewer columns (an
+    older version). Without our migrations table, only what a first run that
+    stopped part way leaves goes on: our tables with exactly our columns,
+    all empty."""
+    from sqlalchemy import func, inspect, select
+
+    from . import migrations
+    from .models import Base
+
+    ours = {t.name: t for t in [*Base.metadata.sorted_tables, migrations.schema_migrations]}
+    insp = inspect(engine)
+    present = sorted(n for n in insp.get_table_names() if n in ours)
+    if not present:
+        return {"foreign": [], "rows": {}}
+    columns = {n: {c["name"] for c in insp.get_columns(n)} for n in present}
+    rows: dict[str, int] = {}
+    with engine.connect() as conn:
+        for name in present:
+            n = conn.scalar(select(func.count()).select_from(ours[name]))
+            if n:
+                rows[name] = n
+
+    marker = migrations.schema_migrations.name
+    arcadarr_db = (
+        marker in present
+        and columns[marker] == set(migrations.schema_migrations.c.keys())
+        and all(t in present for t in _ALWAYS_THERE)
+    )
+    if arcadarr_db:
+        rows.pop(marker, None)
+        return {"foreign": [], "rows": rows}
+    half_made = (
+        marker not in present and not rows and all(columns[n] == set(ours[n].c.keys()) for n in present)
+    )
+    if half_made:
+        return {"foreign": [], "rows": {}}
+    return {"foreign": present, "rows": {}}
+
+
+def _counts_in_words(rows: dict[str, int]) -> str:
+    first = ("game", "edition", "grab", "platform", "users")
+    named = [f"{rows[t]} {t} rows" for t in first if t in rows]
+    rest = sum(v for k, v in rows.items() if k not in first)
+    if rest:
+        named.append(f"{rest} rows in other tables")
+    return ", ".join(named) or "no rows"
+
+
+_INT_RANGE = {"SMALLINT": 2**15, "INTEGER": 2**31, "BIGINT": 2**63}
+
+
+def _values_that_dont_fit(target_engine, tables, source_rows: dict[str, list[dict]]) -> list[str]:
+    """Each source value the target's column would refuse, in words: text
+    longer than the column (unless the model cuts it, models.Clipped), text
+    with a NUL on Postgres, or a whole number past the column's range."""
+    from sqlalchemy import inspect
+
+    from .models import Clipped
+
+    insp = inspect(target_engine)
+    postgres = target_engine.dialect.name == "postgresql"
+    out: list[str] = []
+    for table in tables:
+        rows = source_rows[table.name]
+        if not rows:
+            continue
+        live = {c["name"]: c["type"] for c in insp.get_columns(table.name)}
+        for col in table.columns:
+            kind = live.get(col.name)
+            if kind is None:
+                continue
+            length = getattr(kind, "length", None)
+            if isinstance(col.type, Clipped) or not postgres:
+                length = None  # cut to fit on the way in; SQLite keeps any length
+            limit = _INT_RANGE.get(type(kind).__name__.upper()) if postgres else None
+            for row in rows:
+                v = row.get(col.name)
+                where = f"{table.name}.{col.name} (row {row.get('id', '?')})"
+                if isinstance(v, str):
+                    if length and len(v) > length:
+                        out.append(f"{where}: {len(v)} characters; the column holds {length}")
+                    if postgres and "\x00" in v:
+                        out.append(f"{where}: has a NUL character, which Postgres can't hold")
+                elif isinstance(v, int) and not isinstance(v, bool) and limit and not -limit <= v < limit:
+                    out.append(f"{where}: {v} is past what the column holds")
+    return out
 
 
 def _pg_seq_reset_sql(table_name: str):
@@ -587,7 +771,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--yes",
         "-y",
         action="store_true",
-        help="Skip the confirmation prompt.",
+        help="Skip the confirmation prompt. Never empties a target that holds rows.",
+    )
+    p_mig.add_argument(
+        "--replace",
+        action="store_true",
+        help="EMPTY the target first when it already holds an Arcadarr database, then copy over it.",
     )
 
     return parser

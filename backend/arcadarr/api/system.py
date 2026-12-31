@@ -365,6 +365,9 @@ def wizard_complete(payload: WizardComplete) -> WizardState:
             runtime_config.set_value("library.template", profile.template)
     library = None
     if payload.library_root:
+        from ..typed_path import typed
+
+        typed(payload.library_root)  # a NUL is a 400 before anything is saved
         runtime_config.set_value("library.root", payload.library_root)
         from ..services import library_dir
 
@@ -397,7 +400,9 @@ def _summarise(name: str, summary: dict) -> str:
     if name == "rescan":
         return f"refreshed {summary.get('refreshed', 0)} of {summary.get('considered', 0)}"
     if name == "backup":
-        return f"saved {summary.get('size_bytes', 0)} bytes"
+        from ..services.backup import summary_words
+
+        return summary_words(summary)
     if name == "library_audit":
         return f"checked {summary.get('checked', 0)} · {summary.get('missing', 0)} missing"
     if name == "digest":
@@ -513,7 +518,9 @@ def status(refresh: bool = False) -> dict:
             "path": None if external else str(settings.db_path),
         },
         "data_dir": str(settings.data_dir),
-        "last_backup": backups[0] if backups else None,
+        # On Postgres Arcadarr makes none; files still in the folder are
+        # copies of the SQLite database from before the move, not of this one.
+        "last_backup": None if external else (backups[0] if backups else None),
         "backup_enabled": intervals.is_enabled("backup"),
         "jobs": jobs,
         "health": health_checks.summary(checks),
@@ -550,9 +557,11 @@ def update_state() -> dict:
 def update_releases(refresh: bool = False) -> dict:
     """Recent releases and their notes for System > Updates (fetched from
     GitHub only when stale, and never with the update check off)."""
-    from ..services import update_check
+    from ..services import backup, update_check
 
-    return update_check.releases(force=refresh)
+    # The page says the database is backed up before an upgrade: not so on
+    # Postgres, so it says that instead.
+    return {**update_check.releases(force=refresh), "external_database": backup.external_database()}
 
 
 @router.post("/update/check")

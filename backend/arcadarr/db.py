@@ -80,8 +80,64 @@ def get_engine() -> Engine:
                 pool_pre_ping=True,
                 pool_size=10,
                 max_overflow=40,
+                connect_args=_postgres_args(url),
             )
     return _engine
+
+
+def _postgres_args(url: str) -> dict:
+    """Postgres waits for a row another transaction holds for as long as that
+    one stays open. Give up after LOCK_WAIT_SECONDS instead, as SQLite does,
+    so the person gets "busy, try again" (is_busy) rather than a page that
+    never loads. Anything in PGOPTIONS is kept: libpq reads that variable
+    only when no options are given."""
+    if not url.startswith("postgresql"):
+        return {}
+    import os
+
+    options = f"-c lock_timeout={int(LOCK_WAIT_SECONDS * 1000)}"
+    extra = os.environ.get("PGOPTIONS", "").strip()
+    return {"options": f"{options} {extra}".strip()}
+
+
+# Postgres's codes for "the database made this wait, or let go of it": a lock
+# that wasn't free in time (55P03), a deadlock (40P01), two transactions that
+# couldn't both go ahead (40001), a statement or idle transaction stopped by a
+# time limit (57014, 25P03), the server going away (57P01-57P03), and every
+# connection problem (class 08).
+BUSY_SQLSTATES = frozenset({"55P03", "40P01", "40001", "57014", "25P03", "57P01", "57P02", "57P03"})
+
+
+def error_words(exc: BaseException) -> str:
+    """A database error in a line that's safe to log: Postgres's own summary
+    and constraint name, never its DETAIL (the values, see logbuffer.redact)
+    or the statement. Other drivers: the first line of the driver's text."""
+    orig = getattr(exc, "orig", None) or exc
+    diag = getattr(orig, "diag", None)
+    primary = getattr(diag, "message_primary", None) if diag is not None else None
+    if primary:
+        constraint = getattr(diag, "constraint_name", None)
+        return f"{primary} ({constraint})" if constraint else primary
+    return (str(orig).strip().splitlines() or [type(orig).__name__])[0]
+
+
+def is_busy(exc: BaseException) -> bool:
+    """True when a database error means "busy, or briefly gone: try again",
+    on SQLite (a locked file) or Postgres (BUSY_SQLSTATES, a lost connection,
+    or no free connection in the pool)."""
+    from sqlalchemy import exc as sa_exc
+
+    if isinstance(exc, sa_exc.TimeoutError):  # every pooled connection in use
+        return True
+    if not isinstance(exc, sa_exc.DBAPIError):
+        return False
+    if exc.connection_invalidated:
+        return True
+    orig = exc.orig if exc.orig is not None else exc
+    if "database is locked" in str(orig):
+        return True
+    state = getattr(orig, "sqlstate", None) or ""
+    return state in BUSY_SQLSTATES or state.startswith("08")
 
 
 def SessionLocal() -> Session:

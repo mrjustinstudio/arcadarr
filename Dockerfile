@@ -44,7 +44,7 @@ COPY LICENSE THIRD_PARTY.md /app/
 # setuptools (CVE-2025-47273), so it leaves the image afterwards, with the copy
 # of pip Python keeps for ensurepip; nothing at run time uses either. The
 # editable install keeps working without it (a .pth file points at the code).
-RUN pip install --no-cache-dir -e /app/backend && \
+RUN pip install --no-cache-dir -e "/app/backend[postgres]" && \
     python -m pip uninstall --yes pip && \
     rm -rf /usr/local/lib/python3*/ensurepip/_bundled && \
     ! python -c "import pip" 2>/dev/null

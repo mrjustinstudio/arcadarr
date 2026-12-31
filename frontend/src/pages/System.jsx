@@ -178,7 +178,11 @@ function Status({ onBackups }) {
             </span>
           </Term>
           <Term label={t('Last backup')}>
-            {data.last_backup ? when(data.last_backup.created_at) : t('None yet')}{' '}
+            {data.last_backup
+              ? when(data.last_backup.created_at)
+              : data.database?.kind && data.database.kind !== 'sqlite'
+                ? t('None: Arcadarr doesn\'t back up Postgres (use pg_dump)')
+                : t('None yet')}{' '}
             <button onClick={onBackups} className="underline" style={{ color: 'var(--color-accent)' }}>
               {t('Backups')}
             </button>
@@ -301,7 +305,7 @@ function Backups() {
           <div className="max-w-2xl">
             <h2 className="font-display text-lg">{t('Backups')}</h2>
             <p className="font-mono text-xs mt-1" style={{ color: 'var(--color-ink-dim)' }}>
-              {tp(
+              {data?.external_database ? t('Arcadarr backs up the built-in SQLite database only.') : tp(
                 data?.keep ?? 7,
                 "Arcadarr backs up its database on a schedule (Settings > Schedules) and keeps the last {n}. Your ROMs aren't in it.",
                 "Arcadarr backs up its database on a schedule (Settings > Schedules) and keeps the last {n}. Your ROMs aren't in it.",
@@ -316,7 +320,7 @@ function Backups() {
             </p>
           </div>
           <div className="flex gap-2">
-            <UploadRestore onPick={(file) => setRestoring({ file })} disabled={busy} />
+            <UploadRestore onPick={(file) => setRestoring({ file })} disabled={busy || data?.external_database} />
             <button onClick={backUpNow} disabled={busy || data?.external_database} className={btn} style={buttonStyle}>
               {busy ? t('Backing up…') : t('Back up now')}
             </button>
@@ -325,6 +329,8 @@ function Backups() {
         {data?.external_database && (
           <p className="font-mono text-xs mt-3" style={{ color: 'var(--color-warn)' }}>
             {t("This install uses an external database. Back it up with that database's own tools (pg_dump / pg_restore).")}
+            {backups.length > 0 &&
+              ` ${t('The files below are copies of the SQLite database from before the move, not of this one.')}`}
           </p>
         )}
         {message && (
@@ -397,6 +403,7 @@ function Backups() {
                       </a>
                       <button
                         onClick={() => setRestoring({ name: b.name, encrypted: b.encrypted, label: when(b.created_at) })}
+                        disabled={data?.external_database}
                         className={btn}
                         style={quietStyle}
                         aria-label={t('Restore the backup from {date}', { date: when(b.created_at) })}

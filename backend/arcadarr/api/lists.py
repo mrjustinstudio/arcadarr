@@ -51,7 +51,7 @@ from sqlalchemy.orm import Session
 
 from ..csvsafe import plain_cell, spreadsheet_cell
 from ..db import SessionLocal
-from ..models import Collection, Game, Platform, collection_game
+from ..models import MAX_TITLE, Collection, Game, Platform, collection_game, title_fits
 from ..words import tr
 from .settings import TestValues
 
@@ -245,6 +245,10 @@ def _apply_import(
             skipped += 1
             reasons.append(f"unknown platform: {entry.platform_slug}")
             continue
+        if not title_fits(entry.title):
+            skipped += 1
+            reasons.append(f"title longer than {MAX_TITLE} characters: {entry.title[:40]}…")
+            continue
 
         slug = entry.slug or _slugify(entry.title)
         existing = s.scalar(
@@ -280,6 +284,7 @@ def _apply_import(
             created += 1
         elif request.update_existing:
             changed = False
+            cuts = s.get_bind().dialect.name != "sqlite"
             for field in (
                 "title",
                 "publisher",
@@ -291,6 +296,10 @@ def _apply_import(
                 "monitored",
             ):
                 new_val = getattr(entry, field, None)
+                if isinstance(new_val, str) and field in ("publisher", "developer") and cuts:
+                    # Saved cut to fit on Postgres (models.Clipped): compare
+                    # the cut form, or a long one is "updated" every import.
+                    new_val = new_val[: Game.__table__.c[field].type.impl.length]
                 if new_val is not None and getattr(existing, field) != new_val:
                     if not request.dry_run:
                         setattr(existing, field, new_val)

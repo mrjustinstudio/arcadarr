@@ -56,10 +56,16 @@ def isolated_data_dir(tmp_path, monkeypatch):
     # matrix uses one), drop the schema first so tests don't see
     # rows left over from the previous test.
     if config.settings.database_url and not config.settings.database_url.startswith("sqlite"):
+        from arcadarr import migrations
         from arcadarr.models import Base
 
         engine = db_module.get_engine()
         Base.metadata.drop_all(engine)
+        # The migrations' own table too, so every test starts as new as a
+        # SQLite one: left behind, it said every migration had run, so folder
+        # 1 was never made and the first page to read it added it, in a
+        # transaction others then waited on (the Postgres job hung, Dec 30).
+        migrations._meta.drop_all(engine)
     db_module.init_db()
     # Most tests act like an install from before 0.11, where sign-in is
     # off unless a test turns it on. A fresh install requires sign-in;
@@ -70,6 +76,13 @@ def isolated_data_dir(tmp_path, monkeypatch):
     # Chosen on purpose here: the one-time "turn sign-in back on" is done.
     runtime_config.set_value("security.sign_in_back_on", "1")
     yield tmp_path
+    # Notifications sent during the test finish before the next test drops
+    # the tables: they read the channel settings, and on a shared Postgres
+    # they read the next test's half-made database ("relation setting does
+    # not exist"). The pool starts again on the next emit.
+    from arcadarr.services import notifications
+
+    notifications.shutdown()
     db_module.reset_engine()
 
 

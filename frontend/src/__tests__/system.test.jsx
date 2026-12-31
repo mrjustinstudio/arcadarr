@@ -110,6 +110,37 @@ describe('System > Status', () => {
   });
 });
 
+describe('System on Postgres', () => {
+  it("never shows a backup Arcadarr didn't make, and offers no restore", async () => {
+    const pg = {
+      ...STATUS,
+      database: { kind: 'postgresql', size_bytes: null, path: null },
+      last_backup: null,
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url) => {
+        const body = String(url).includes('/api/system/status') ? pg : { ...LIST, external_database: true };
+        return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }),
+    );
+    const { unmount } = render(
+      <MemoryRouter initialEntries={['/system']}>
+        <System />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText(/None: Arcadarr doesn't back up Postgres/)).toBeTruthy();
+    unmount();
+    renderSystem();
+    expect(await screen.findByText(/backs up the built-in SQLite database only/)).toBeTruthy();
+    expect(screen.queryByText(/on a schedule/)).toBeNull();
+    expect(screen.getByText(/copies of the SQLite database from before the move/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Back up now' }).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: 'Restore from file…' }).disabled).toBe(true);
+    for (const b of screen.getAllByRole('button', { name: /Restore the backup/ })) expect(b.disabled).toBe(true);
+  });
+});
+
 describe('System > Backups', () => {
   it('lists backups with version and encryption, and warns they hold keys', async () => {
     renderSystem();

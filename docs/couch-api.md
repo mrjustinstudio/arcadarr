@@ -31,11 +31,14 @@ Keys that work:
 `GET /api/system/health` needs no key and answers, among other things:
 
 ```json
-{"status": "ok", "app": "arcadarr", "couch": true, "server_name": "Arcadarr", "version": "0.0.1", "database": "ok", ...}
+{"status": "ok", "app": "arcadarr", "couch": true, "server_name": "Arcadarr", "instance": "3f9c2a7d01b84e65", "version": "0.0.1", "database": "ok", ...}
 ```
 
 A TV scanning the network looks for `"app": "arcadarr"` with `"couch": true`
 and shows `server_name` (set on the RetroCouch page; `Arcadarr` until then).
+`instance` is a random value made each time the server starts: two addresses
+that answer with the same one are the same server (a NAS on two networks), so
+list it once. It changes on a restart and says nothing else about the server.
 Port 6502 by default.
 
 ## Linking a TV with a code

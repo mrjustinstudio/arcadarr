@@ -30,7 +30,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from ..db import SessionLocal
-from ..models import CompanionFile, Game, GameStatus, Grab, GrabStatus, Platform
+from ..models import MAX_TITLE, CompanionFile, Game, GameStatus, Grab, GrabStatus, Platform, title_fits
 from ..organize import recycle
 from ..services import blocklist, covers, game_status, library_folders, local_media
 from ..words import keep, tr
@@ -172,6 +172,11 @@ def create_game(
             "publisher": candidate.publisher,
         }
 
+    if title and not title_fits(title):
+        raise HTTPException(
+            status_code=422,
+            detail=tr("A game's title can be at most {n} characters.", n=MAX_TITLE),
+        )
     if not title or not platform_slug:
         raise HTTPException(
             status_code=400,

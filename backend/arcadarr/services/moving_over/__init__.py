@@ -42,6 +42,7 @@ from sqlalchemy import insert, select
 from ...config import settings
 from ...db import SessionLocal
 from ...models import (
+    MAX_TITLE,
     Collection,
     CouchPlay,
     CouchProfile,
@@ -51,6 +52,7 @@ from ...models import (
     Platform,
     VerificationStatus,
     collection_game,
+    title_fits,
 )
 from ...words import tr
 from .. import game_status, library_folders
@@ -286,6 +288,18 @@ def apply(
             if game is None:
                 platform = platforms[f.system]
                 title = parse_title(f.title).base or f.title
+                if not title_fits(title):
+                    leftovers.append(
+                        Leftover(
+                            f.title[:80],
+                            label,
+                            "game",
+                            f.title[:80],
+                            f"title longer than {MAX_TITLE} characters",
+                        )
+                    )
+                    done["skipped"] += 1
+                    continue
                 game = Game(title=title, slug=_slug(title), platform_id=platform.id, monitored=monitor)
                 s.add(game)
                 s.flush()

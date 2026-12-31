@@ -15,6 +15,45 @@ and Cardigann indexers, 11 download clients, 20 notification channels,
 quality profiles, ROM patching, archive handling, encrypted backups, a
 setup wizard, six themes and the RetroCouch API for the Apple TV app.
 
+## [0.12.0-beta.3] — 2026-12-31 (beta)
+
+**Image tags:** `:0.12.0-beta.3` and `:beta`. `:latest` stays on 0.11.1.
+
+### Added
+- **PostgreSQL, as an option:** set `ARCADARR_DATABASE_URL` to a PostgreSQL
+  database instead of the built-in SQLite file. The image includes its
+  driver (`pip install 'arcadarr[postgres]'` otherwise). Every test runs
+  against a real PostgreSQL 19 on each change; nobody has run a real install
+  on it by hand yet. Arcadarr doesn't back up PostgreSQL: Backups, Status,
+  Updates, the scheduled job and the log before an upgrade all say so, and
+  never show a backup that wasn't made. See docs/migrating-to-postgres.md.
+  SQLite installs notice nothing, except the next lines.
+- **`arcadarr migrate-db` is safer:** it looks at the target first and
+  changes nothing when it already holds an Arcadarr database with rows
+  (it says how many games) or tables of another app with the same names,
+  told apart by their columns, not only their names.
+  The new `--replace` empties an Arcadarr target first; `--yes` never
+  does. It checks every value fits before copying anything, copies in one
+  transaction (a run that stops part way leaves the target as it was),
+  copies the record of which migrations ran, compares every table's row
+  count after, and never prints the target's password.
+- **The health check says which running server answered:**
+  `GET /api/system/health` has `instance`, a random value made each time
+  the server starts, signed in or not. RetroCouch lists a server that
+  answers on two addresses (a NAS on two networks) once instead of twice.
+  It's kept in memory only, comes from nothing on the machine, and changes
+  on a restart.
+
+### Changed
+- **A game's title is at most 255 characters**, checked where it comes in:
+  adding a game or a discovery answers that it's too long, and a list
+  import, a move from ES-DE/LaunchBox/RomM or a dat title wanted from the
+  completeness page skips the row and says why. Before, a longer one was
+  saved on SQLite.
+- **Database errors are answered in words:** a number too big, text too
+  long for its column or a NUL character is a 422 or 400 with a reason
+  instead of a 500, and a busy database is a 503.
+
 ## [0.12.0-beta.2] — 2026-12-31 (beta)
 
 **Image tags:** `:0.12.0-beta.2` and `:beta`. `:latest` stays on 0.11.1.

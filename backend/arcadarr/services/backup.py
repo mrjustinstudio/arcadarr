@@ -450,6 +450,19 @@ def _sqlite_copy(src_path: Path, dst_path: Path) -> None:
         src.close()
 
 
+NO_BACKUP_ON_POSTGRES = "no backup made: Postgres is backed up with its own tools (pg_dump)"
+
+
+def summary_words(summary: dict) -> str:
+    """The Schedules line for a backup run. A skipped run says no backup was
+    made, never "saved 0 bytes" or "backed up to (no db)"."""
+    if summary.get("skipped"):
+        if summary.get("skip_reason") == "external database":
+            return NO_BACKUP_ON_POSTGRES
+        return "no backup made: there's no database yet"
+    return f"backed up {'(encrypted) ' if summary.get('encrypted') else ''}to {summary.get('path')}"
+
+
 async def backup_loop() -> None:
     from . import intervals, loop_status
 
@@ -462,10 +475,7 @@ async def backup_loop() -> None:
                     "backup",
                     started_at=started,
                     ok=True,
-                    message=(
-                        f"backed up {'(encrypted) ' if summary.get('encrypted') else ''}"
-                        f"to {summary.get('path') or '(no db)'}"
-                    ),
+                    message=summary_words(summary),
                     detail=summary,
                 )
         except asyncio.CancelledError:

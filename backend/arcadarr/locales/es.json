@@ -437,5 +437,8 @@
   "Give the source a shorter name.": "Dale a la fuente un nombre más corto.",
   "Give the file a shorter, plain name.": "Dale al archivo un nombre más corto y simple.",
   "The registry address needs fixing in Settings > Indexers: {why}": "Hay que corregir la dirección del registro en Ajustes > Indexadores: {why}",
-  "This was changed at the same moment. Try again.": "Esto se cambió en el mismo momento. Inténtalo de nuevo."
+  "This was changed at the same moment. Try again.": "Esto se cambió en el mismo momento. Inténtalo de nuevo.",
+  "Text can't contain a NUL character.": "El texto no puede contener un carácter NUL.",
+  "Some of that text is too long to save.": "Parte de ese texto es demasiado larga para guardarla.",
+  "A game's title can be at most {n} characters.": "El título de un juego puede tener como máximo {n} caracteres."
 }

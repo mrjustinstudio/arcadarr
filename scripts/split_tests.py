@@ -12,6 +12,7 @@ Run it from the repository root (one at a time; it uses 6 cores):
     python scripts/split_tests.py              # run the 6 groups, then sum up
     python scripts/split_tests.py --check      # collected tests equal one full run's
     python scripts/split_tests.py --groups     # print the groups and their time
+    python scripts/split_tests.py --shard 1/2  # print part 1 of 2's files (CI's Postgres job)
 
 It exits 1 when a test fails, a group can't start, or ``--check`` finds a
 difference. Each group's output is kept in ``<temp>/arcadarr-split/group-N.txt``.
@@ -211,7 +212,18 @@ def main(argv: list[str] | None = None) -> int:
         default=GROUPS,
         help=f"how many processes (at most {MAX_PROCESSES})",
     )
+    ap.add_argument(
+        "--shard",
+        metavar="N/M",
+        help="print the test files of part N of M, by time, and stop (one CI job each)",
+    )
     args = ap.parse_args(argv)
+    if args.shard:
+        n, m = (int(x) for x in args.shard.split("/"))
+        if not 1 <= n <= m:
+            ap.error("--shard is N/M with 1 <= N <= M")
+        print(" ".join(make_groups(test_files(), load_times(), m)[n - 1]))
+        return 0
     count = max(1, min(args.groups_count, MAX_PROCESSES, os.cpu_count() or 1))
     times = load_times()
     groups = make_groups(test_files(), times, count)

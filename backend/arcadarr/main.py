@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import secrets
 import shutil
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -575,6 +576,29 @@ def create_app() -> FastAPI:
             status_code=422,
         )
 
+    # The driver's own refusals of a value, on Postgres (SQLite takes them all;
+    # these never reach it):
+    # - a whole number past what the column holds (22003): the 422 SQLite
+    #   gives a number past 2**63 - 1 (_too_big), since 64-bit columns
+    #   (models.WHOLE_NUMBER) leave only those, apart from a database made
+    #   before them;
+    # - text with a NUL in it, which Postgres can't hold: a 400 in words;
+    # - text longer than its column (22001): a 422 in words.
+    # Anything else stays a 500 (or a 503 when busy, db.is_busy).
+    from sqlalchemy.exc import DataError as _Refused
+
+    @app.exception_handler(_Refused)
+    async def _refused(request, exc):
+        orig = exc.orig if exc.orig is not None else exc
+        state = getattr(orig, "sqlstate", None) or ""
+        if state == "22003":
+            return await _too_big(request, exc)
+        if "cannot contain NUL" in str(orig):
+            return _TooBigResponse({"detail": tr("Text can't contain a NUL character.")}, status_code=400)
+        if state == "22001":
+            return _TooBigResponse({"detail": tr("Some of that text is too long to save.")}, status_code=422)
+        return await _db_busy(request, exc)
+
     # A typed path with a NUL in it (typed_path.py), wherever it's met: a 400
     # in its own words, not the 500 Linux's ValueError was.
     from .typed_path import NotAPath
@@ -583,23 +607,33 @@ def create_app() -> FastAPI:
     async def _not_a_path(request, exc):
         return _TooBigResponse({"detail": str(exc)}, status_code=400)
 
-    # Another write held the database past db.LOCK_WAIT_SECONDS: busy, not
-    # broken, so a 503 that says to try again (any other database error
-    # stays a 500 and is logged as one).
-    from sqlalchemy.exc import OperationalError as _DbError
+    # The database made a request wait too long, or let go of it: another
+    # write held a lock past db.LOCK_WAIT_SECONDS, a Postgres deadlock or time
+    # limit, a lost connection, or no free connection (db.is_busy). Busy, not
+    # broken, so a 503 that says to try again; any other database error stays
+    # a 500 and is logged as one.
+    from sqlalchemy.exc import DBAPIError as _DbError
+    from sqlalchemy.exc import TimeoutError as _PoolFull
 
-    @app.exception_handler(_DbError)
+    from .db import error_words, is_busy
+
     async def _db_busy(request, exc):
-        if "database is locked" not in str(exc.orig if exc.orig is not None else exc):
+        if not is_busy(exc):
             raise exc
         logging.getLogger("arcadarr").warning(
-            "%s %s: the database was busy (another write held it)", request.method, request.url.path
+            "%s %s: the database was busy or briefly gone: %s",
+            request.method,
+            request.url.path,
+            error_words(exc),
         )
         return _TooBigResponse(
             {"detail": tr("Arcadarr is busy saving something else. Try again in a moment.")},
             status_code=503,
             headers={"Retry-After": "5"},
         )
+
+    app.add_exception_handler(_DbError, _db_busy)
+    app.add_exception_handler(_PoolFull, _db_busy)
 
     # Two writes of the same new row at the same moment, where a route doesn't
     # handle it itself: a 409 in words, and still an error in the log so it
@@ -609,7 +643,12 @@ def create_app() -> FastAPI:
     @app.exception_handler(_Clash)
     async def _clash(request, exc):
         logging.getLogger("arcadarr").error(
-            "%s %s: two writes clashed: %s", request.method, request.url.path, exc.orig, exc_info=exc
+            # The traceback is redacted on its way to the log (logbuffer.redact).
+            "%s %s: two writes clashed: %s",
+            request.method,
+            request.url.path,
+            error_words(exc),
+            exc_info=exc,
         )
         return _TooBigResponse(
             {"detail": tr("This was changed at the same moment. Try again.")}, status_code=409
@@ -661,7 +700,15 @@ def _plain_errors(errors) -> list[dict]:
 # needs to recognise this server.
 # "database" is what the Docker HEALTHCHECK reads: only Arcadarr itself and
 # its own database, never a library folder, the disk or another app.
-PUBLIC_HEALTH_FIELDS = ("status", "version", "app", "couch", "server_name", "database")
+# "instance" tells a TV that two addresses (a NAS on two networks) are one
+# server: the same random value from each.
+PUBLIC_HEALTH_FIELDS = ("status", "version", "app", "couch", "server_name", "instance", "database")
+
+# Made once each time the server starts, kept in memory only: nothing from the
+# machine, a key or an address, so it says nothing but "the same running
+# server". One process serves the app (uvicorn.Server, no workers), so every
+# answer has the same one.
+INSTANCE = secrets.token_hex(8)
 
 
 def _health_caller_signed_in(request: Request) -> bool:
@@ -721,6 +768,7 @@ def _health_payload() -> dict:
         "app": "arcadarr",
         "couch": True,
         "server_name": name,
+        "instance": INSTANCE,
         "version": __version__,
         "checks": {
             "db_write": {"ok": db_ok, "error": db_error},

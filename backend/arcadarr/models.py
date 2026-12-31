@@ -11,7 +11,20 @@ import enum
 import secrets
 from datetime import UTC, date, datetime
 
-from sqlalchemy import JSON, BigInteger, Column, Date, DateTime, ForeignKey, Index, String, Table, Text
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    Column,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Table,
+    Text,
+    TypeDecorator,
+)
 from sqlalchemy import Enum as SAEnum
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -45,8 +58,47 @@ class EditionSource(str, enum.Enum):
     MANUAL = "manual"
 
 
+class Clipped(TypeDecorator):
+    """Text from outside (a metadata provider, an indexer, a download client)
+    that is cut to fit its column on Postgres, which refuses a longer value
+    where SQLite keeps it whole: a long release name mustn't stop a search.
+    SQLite is left as it was. Used only for text nothing looks rows up by or
+    compares: paths, web addresses, game titles and release names are Text
+    instead, as a cut one is wrong or stops matching (a blocked release is
+    known by its whole name, as the indexer sends it)."""
+
+    impl = String
+    cache_ok = True
+
+    def process_bind_param(self, value, dialect):
+        if isinstance(value, str) and dialect.name != "sqlite" and self.impl.length:
+            return value[: self.impl.length]
+        return value
+
+
+# A whole number is 64 bits on Postgres too, as on SQLite (whose INTEGER always
+# is). Postgres's own integer is 32 bits, and every value sent for one is cast
+# to it, so an id past 2**31 in an address was an "integer out of range" 500
+# where SQLite answers a plain 404. SQLite keeps INTEGER: its id columns stay
+# the rowid. Postgres databases made before this keep their 32-bit columns;
+# comparing them with a 64-bit value works, and a value too big to save is a
+# 422 (main.py).
+# The longest game title Arcadarr takes. The column is Text, but the title is
+# in two indexes, and Postgres refuses an index entry past about 2,700 bytes:
+# 255 characters is at most 1,020. Each way a title comes in checks it there
+# (a 422, or the row is skipped), so nothing is cut.
+MAX_TITLE = 255
+
+
+def title_fits(title: str) -> bool:
+    return len(title) <= MAX_TITLE
+
+
+WHOLE_NUMBER = Integer().with_variant(BigInteger(), "postgresql")
+
+
 class Base(DeclarativeBase):
-    pass
+    type_annotation_map = {int: WHOLE_NUMBER}
 
 
 def _utcnow() -> datetime:
@@ -120,7 +172,7 @@ class Game(Base):
     __table_args__ = (Index("ix_game_platform_title", "platform_id", "title"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    title: Mapped[str] = mapped_column(String(255), index=True)
+    title: Mapped[str] = mapped_column(Text, index=True)
     slug: Mapped[str] = mapped_column(String(255), index=True)
     platform_id: Mapped[int] = mapped_column(ForeignKey("platform.id"))
 
@@ -132,22 +184,22 @@ class Game(Base):
 
     franchise_id: Mapped[int | None] = mapped_column(ForeignKey("franchise.id"), default=None, index=True)
 
-    cover_url: Mapped[str | None] = mapped_column(String(512), default=None)
+    cover_url: Mapped[str | None] = mapped_column(Text, default=None)
     # Box art found in an ES-DE media folder beside the library
     # (services.local_media). Served by /api/games/{id}/cover, never sent out.
-    local_cover_path: Mapped[str | None] = mapped_column(String(1024), default=None)
+    local_cover_path: Mapped[str | None] = mapped_column(Text, default=None)
     # A title screen or screenshot from that same folder, shown while the game
     # has no box art (services.local_media). Never box art itself: it doesn't
     # count in has_cover, and /cover doesn't serve it.
-    screenshot_path: Mapped[str | None] = mapped_column(String(1024), default=None)
+    screenshot_path: Mapped[str | None] = mapped_column(Text, default=None)
     # When IGDB was last asked for this game's box art (services.online_art).
     online_art_checked_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
     # How many discs the game's files make up; None for a single-disc game
     # (services.multi_disc).
     disc_count: Mapped[int | None] = mapped_column(default=None)
     description: Mapped[str | None] = mapped_column(Text, default=None)
-    developer: Mapped[str | None] = mapped_column(String(255), default=None)
-    publisher: Mapped[str | None] = mapped_column(String(255), default=None)
+    developer: Mapped[str | None] = mapped_column(Clipped(255), default=None)
+    publisher: Mapped[str | None] = mapped_column(Clipped(255), default=None)
     release_date: Mapped[date | None] = mapped_column(Date, default=None)
     genres: Mapped[list] = mapped_column(JSON, default=list)
     rating: Mapped[float | None] = mapped_column(default=None)
@@ -188,11 +240,11 @@ class Edition(Base):
     game_id: Mapped[int] = mapped_column(ForeignKey("game.id"), index=True)
     release_id: Mapped[int | None] = mapped_column(ForeignKey("release.id"), default=None, index=True)
 
-    file_path: Mapped[str] = mapped_column(String(1024))
+    file_path: Mapped[str] = mapped_column(Text)
     file_size: Mapped[int] = mapped_column(BigInteger, default=0)
 
-    region: Mapped[str] = mapped_column(String(32), default="Unknown")
-    revision: Mapped[str | None] = mapped_column(String(32), default=None)
+    region: Mapped[str] = mapped_column(Clipped(32), default="Unknown")
+    revision: Mapped[str | None] = mapped_column(Clipped(32), default=None)
     language_code: Mapped[str | None] = mapped_column(String(8), default=None)
 
     verification_status: Mapped[VerificationStatus] = mapped_column(
@@ -213,15 +265,15 @@ class Grab(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     game_id: Mapped[int] = mapped_column(ForeignKey("game.id"), index=True)
 
-    indexer_name: Mapped[str] = mapped_column(String(128))
-    release_title: Mapped[str] = mapped_column(String(512))
-    release_url: Mapped[str] = mapped_column(String(2048))
+    indexer_name: Mapped[str] = mapped_column(Clipped(128))
+    release_title: Mapped[str] = mapped_column(Text)
+    release_url: Mapped[str] = mapped_column(Text)
     info_hash: Mapped[str | None] = mapped_column(String(64), index=True, default=None)
 
     size_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
     seeders: Mapped[int | None] = mapped_column(default=None)
-    region: Mapped[str | None] = mapped_column(String(32), default=None)
-    revision: Mapped[str | None] = mapped_column(String(32), default=None)
+    region: Mapped[str | None] = mapped_column(Clipped(32), default=None)
+    revision: Mapped[str | None] = mapped_column(Clipped(32), default=None)
 
     status: Mapped[GrabStatus] = mapped_column(_value_enum(GrabStatus), default=GrabStatus.GRABBED)
     failure_reason: Mapped[str | None] = mapped_column(Text, default=None)
@@ -251,8 +303,8 @@ class BlocklistEntry(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     game_id: Mapped[int] = mapped_column(ForeignKey("game.id", ondelete="CASCADE"), index=True)
-    release_title: Mapped[str] = mapped_column(String(512))
-    indexer_name: Mapped[str | None] = mapped_column(String(128), default=None)
+    release_title: Mapped[str] = mapped_column(Text)
+    indexer_name: Mapped[str | None] = mapped_column(Clipped(128), default=None)
     reason: Mapped[str | None] = mapped_column(Text, default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
 
@@ -281,12 +333,12 @@ class DatSource(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(64), unique=True)
-    url: Mapped[str] = mapped_column(String(2048))
+    url: Mapped[str] = mapped_column(Text)
     classification: Mapped[str] = mapped_column(String(32), default="unknown")
     auth_header: Mapped[str | None] = mapped_column(String(512), default=None)
     enabled: Mapped[bool] = mapped_column(default=True)
     last_fetched_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
-    last_status: Mapped[str | None] = mapped_column(String(64), default=None)
+    last_status: Mapped[str | None] = mapped_column(Clipped(64), default=None)
     last_size_bytes: Mapped[int | None] = mapped_column(default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
 
@@ -323,10 +375,10 @@ class LibraryAuditIssue(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     edition_id: Mapped[int | None] = mapped_column(ForeignKey("edition.id"), default=None)
     game_id: Mapped[int | None] = mapped_column(ForeignKey("game.id"), default=None)
-    game_title: Mapped[str | None] = mapped_column(String(255), default=None)
+    game_title: Mapped[str | None] = mapped_column(Clipped(255), default=None)
     kind: Mapped[str] = mapped_column(String(64))
     detail: Mapped[str | None] = mapped_column(Text, default=None)
-    file_path: Mapped[str | None] = mapped_column(String(1024), default=None)
+    file_path: Mapped[str | None] = mapped_column(Text, default=None)
 
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
 
@@ -346,11 +398,11 @@ class DiscoveredCandidate(Base):
     provider: Mapped[str] = mapped_column(String(32))
     provider_id: Mapped[str] = mapped_column(String(64))
 
-    title: Mapped[str] = mapped_column(String(255))
+    title: Mapped[str] = mapped_column(Text)  # compared with the library's titles
     platform_slug: Mapped[str | None] = mapped_column(String(64), default=None)
-    cover_url: Mapped[str | None] = mapped_column(String(512), default=None)
+    cover_url: Mapped[str | None] = mapped_column(Text, default=None)
     description: Mapped[str | None] = mapped_column(Text, default=None)
-    release_date: Mapped[str | None] = mapped_column(String(32), default=None)
+    release_date: Mapped[str | None] = mapped_column(Clipped(32), default=None)
 
     dismissed: Mapped[bool] = mapped_column(default=False)
     added_game_id: Mapped[int | None] = mapped_column(ForeignKey("game.id"), default=None)
@@ -443,7 +495,7 @@ class IndexerHealth(Base):
     total_latency_ms: Mapped[int] = mapped_column(BigInteger, default=0)
     last_success_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
     last_fail_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
-    last_status: Mapped[str | None] = mapped_column(String(255), default=None)
+    last_status: Mapped[str | None] = mapped_column(Clipped(255), default=None)
 
 
 # ---------- B19 additions ----------
@@ -458,9 +510,9 @@ class Release(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     game_id: Mapped[int] = mapped_column(ForeignKey("game.id"), index=True)
-    name: Mapped[str] = mapped_column(String(255))
-    region: Mapped[str | None] = mapped_column(String(32), default=None)
-    revision: Mapped[str | None] = mapped_column(String(32), default=None)
+    name: Mapped[str] = mapped_column(Clipped(255))
+    region: Mapped[str | None] = mapped_column(Clipped(32), default=None)
+    revision: Mapped[str | None] = mapped_column(Clipped(32), default=None)
     release_date: Mapped[date | None] = mapped_column(Date, default=None)
     notes: Mapped[str | None] = mapped_column(Text, default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
@@ -476,8 +528,8 @@ class CompanionFile(Base):
     game_id: Mapped[int] = mapped_column(ForeignKey("game.id"), index=True)
     edition_id: Mapped[int | None] = mapped_column(ForeignKey("edition.id"), default=None, index=True)
     kind: Mapped[str] = mapped_column(String(32))
-    name: Mapped[str] = mapped_column(String(255))
-    file_path: Mapped[str] = mapped_column(String(1024))
+    name: Mapped[str] = mapped_column(Clipped(255))
+    file_path: Mapped[str] = mapped_column(Text)
     file_size: Mapped[int] = mapped_column(BigInteger, default=0)
     content_type: Mapped[str | None] = mapped_column(String(64), default=None)
     notes: Mapped[str | None] = mapped_column(Text, default=None)
@@ -492,10 +544,10 @@ class Artwork(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     game_id: Mapped[int] = mapped_column(ForeignKey("game.id"), index=True)
     kind: Mapped[str] = mapped_column(String(32))
-    file_path: Mapped[str] = mapped_column(String(1024))
+    file_path: Mapped[str] = mapped_column(Text)
     file_size: Mapped[int] = mapped_column(BigInteger, default=0)
     content_type: Mapped[str | None] = mapped_column(String(64), default=None)
-    source_url: Mapped[str | None] = mapped_column(String(2048), default=None)
+    source_url: Mapped[str | None] = mapped_column(Text, default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
 
 
@@ -580,11 +632,11 @@ class CouchRomCache(Base):
     __tablename__ = "couch_rom_cache"
 
     edition_id: Mapped[int] = mapped_column(ForeignKey("edition.id", ondelete="CASCADE"), primary_key=True)
-    src_path: Mapped[str] = mapped_column(String(1024))
+    src_path: Mapped[str] = mapped_column(Text)
     src_size: Mapped[int] = mapped_column(BigInteger)
     src_mtime_ns: Mapped[int] = mapped_column(BigInteger)
-    member: Mapped[str | None] = mapped_column(String(512), default=None)
-    name: Mapped[str] = mapped_column(String(512))
+    member: Mapped[str | None] = mapped_column(Text, default=None)
+    name: Mapped[str] = mapped_column(Text)
     size: Mapped[int] = mapped_column(BigInteger)
     sha1: Mapped[str] = mapped_column(String(40))
     computed_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
@@ -639,7 +691,7 @@ class LibraryFolder(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(128))
-    path: Mapped[str | None] = mapped_column(String(1024), default=None)
+    path: Mapped[str | None] = mapped_column(Text, default=None)
     read_only: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
     # How many ROMs the last scan found here; an empty folder that had some
@@ -690,7 +742,7 @@ class AuditEvent(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
-    actor: Mapped[str] = mapped_column(String(128))
+    actor: Mapped[str] = mapped_column(Clipped(128))
     action: Mapped[str] = mapped_column(String(64))
-    target: Mapped[str | None] = mapped_column(String(255), default=None)
+    target: Mapped[str | None] = mapped_column(Clipped(255), default=None)
     detail: Mapped[str | None] = mapped_column(Text, default=None)

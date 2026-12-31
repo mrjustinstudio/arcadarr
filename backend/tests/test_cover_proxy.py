@@ -39,8 +39,18 @@ def _names(monkeypatch, table: dict[str, list[str]]):
     """Name lookups answer from `table` (and an address written as numbers is
     itself); anything else doesn't resolve. Counts the lookups."""
     looked = []
+    real = socket.getaddrinfo
+    # The lookup is the process's own, so the database driver uses this fake
+    # too: its host (Postgres's, in the CI job) goes to the real one.
+    from sqlalchemy.engine import make_url
+
+    from arcadarr.config import settings
+
+    db_host = make_url(settings.database_url).host if settings.database_url else None
 
     def fake(host, port, *a, **kw):
+        if db_host and host == db_host:
+            return real(host, port, *a, **kw)
         looked.append(host)
         try:
             ips = [str(ipaddress.ip_address(host))]

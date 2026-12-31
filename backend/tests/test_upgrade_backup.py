@@ -14,7 +14,9 @@ from sqlalchemy import inspect, text
 from arcadarr import __version__, config, db, migrations
 from arcadarr.services import backup
 
-pytestmark = pytest.mark.requires_sqlite
+# Most of these copy the SQLite file a 0.11.0 install left, or the backup
+# Arcadarr makes of it. The newer-database page, its headers and the stop
+# for other commands don't: they run on Postgres too.
 
 FIXTURE = Path(__file__).parent / "fixtures" / "arcadarr-v0.11.0.db"
 
@@ -47,6 +49,7 @@ def _stored_version() -> str | None:
     return db._stored_version(db.get_engine())
 
 
+@pytest.mark.requires_sqlite
 def test_upgrade_backs_up_the_old_database_first(v0110):
     db.init_db()
     rows = backup.list_backups()
@@ -61,6 +64,7 @@ def test_upgrade_backs_up_the_old_database_first(v0110):
     assert _stored_version() == __version__
 
 
+@pytest.mark.requires_sqlite
 def test_a_restart_takes_no_backup(v0110):
     db.init_db()
     db.reset_engine()
@@ -68,6 +72,7 @@ def test_a_restart_takes_no_backup(v0110):
     assert len(backup.list_backups()) == 1
 
 
+@pytest.mark.requires_sqlite
 def test_a_new_version_backs_up_even_without_migrations(v0110):
     db.init_db()
     with db.get_engine().begin() as conn:
@@ -85,6 +90,7 @@ def test_a_brand_new_database_takes_no_backup():
     assert _stored_version() == __version__
 
 
+@pytest.mark.requires_sqlite
 def test_no_backup_means_no_upgrade(v0110, monkeypatch):
     def full_disk(**kw):
         raise OSError(28, "No space left on device")
@@ -100,6 +106,7 @@ def test_no_backup_means_no_upgrade(v0110, monkeypatch):
     assert _stored_version() is None
 
 
+@pytest.mark.requires_sqlite
 def test_a_failed_upgrade_names_the_backup(v0110, monkeypatch):
     def boom(conn):
         raise RuntimeError("boom")
@@ -114,6 +121,7 @@ def test_a_failed_upgrade_names_the_backup(v0110, monkeypatch):
     assert _stored_version() is None  # the next start tries again, with a new backup
 
 
+@pytest.mark.requires_sqlite
 def test_regular_and_before_upgrade_backups_rotate_apart(monkeypatch):
     monkeypatch.setattr(backup, "KEEP", 2)
     monkeypatch.setattr(backup, "KEEP_BEFORE_UPGRADE", 1)
@@ -128,6 +136,7 @@ def test_regular_and_before_upgrade_backups_rotate_apart(monkeypatch):
     assert len(regular) == 2
 
 
+@pytest.mark.requires_sqlite
 def test_before_upgrade_backups_skip_the_webhook(monkeypatch):
     sent = []
     monkeypatch.setattr(backup, "_post_to_webhook", lambda target: sent.append(target) or True)
@@ -153,7 +162,8 @@ def test_a_newer_database_shows_the_problem_page(isolated_data_dir):
     from arcadarr.main import create_app
 
     _make_newer(isolated_data_dir)
-    before = (isolated_data_dir / "arcadarr.db").read_bytes()
+    sqlite_file = isolated_data_dir / "arcadarr.db"
+    before = sqlite_file.read_bytes() if not backup.external_database() else None
     with TestClient(create_app()) as c:
         page = c.get("/games")
         assert page.status_code == 503
@@ -169,8 +179,10 @@ def test_a_newer_database_shows_the_problem_page(isolated_data_dir):
         api = c.get("/api/games")
         assert api.status_code == 503
         assert "newer Arcadarr" in api.json()["detail"]
-    # Left exactly as it was.
-    assert (isolated_data_dir / "arcadarr.db").read_bytes() == before
+    # Left exactly as it was (on Postgres: still marked as the newer one's).
+    if before is not None:
+        assert sqlite_file.read_bytes() == before
+    assert migrations.current_version(db.get_engine()) == 999
 
 
 def test_problem_page_escapes_and_hides_detail():
@@ -184,6 +196,7 @@ def test_problem_page_escapes_and_hides_detail():
     assert "arcadarr-x-before-1.0.0.db.gz" in page
 
 
+@pytest.mark.requires_sqlite
 def test_restore_works_on_a_newer_database(isolated_data_dir, capsys):
     from arcadarr import cli
 
@@ -205,6 +218,7 @@ def test_other_commands_stop_with_the_reason(isolated_data_dir, capsys):
     assert "newer Arcadarr" in capsys.readouterr().err
 
 
+@pytest.mark.requires_sqlite
 def test_restarts_after_a_failed_upgrade_keep_the_first_backup(v0110, monkeypatch):
     def boom(conn):
         raise RuntimeError("boom")
@@ -220,6 +234,7 @@ def test_restarts_after_a_failed_upgrade_keep_the_first_backup(v0110, monkeypatc
     assert [r["name"] for r in backup.list_backups()] == names[:1]
 
 
+@pytest.mark.requires_sqlite
 def test_restore_that_cant_upgrade_leaves_the_database_alone(isolated_data_dir, monkeypatch):
     from arcadarr import runtime_config
 
@@ -266,6 +281,7 @@ def test_problem_page_sends_security_headers(isolated_data_dir):
     assert "unsafe-inline" not in csp and "script-src" not in csp
 
 
+@pytest.mark.requires_sqlite
 def test_the_log_says_a_backup_was_made_and_which_migrations_ran(v0110):
     """The first thing to look for after an upgrade, on the Logs page."""
     from arcadarr.services import logbuffer

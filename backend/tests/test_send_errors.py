@@ -68,7 +68,12 @@ def test_one_bad_source_fails_alone(client, monkeypatch):
     doesn't stop the others."""
     from arcadarr.services import dat_fetcher
 
-    _saved_source("a" * 300, "https://example.test/a.dat")
+    from arcadarr.services.backup import external_database
+
+    # SQLite kept any length an older version saved; Postgres never held more
+    # than the column's 64.
+    long_name = "a" * (64 if external_database() else 300)
+    _saved_source(long_name, "https://example.test/a.dat")
     _saved_source("fine", "https://example.test/b.dat")
     _saved_source("boom", "https://example.test/c.dat")
     seen = []
@@ -84,7 +89,7 @@ def test_one_bad_source_fails_alone(client, monkeypatch):
     monkeypatch.setattr(dat_fetcher, "fetch_one", fake)
     r = client.post("/api/system/dats/sources/run-now")
     assert r.status_code == 200 and r.json()["errors"] == 3
-    assert sorted(seen) == sorted(["a" * 300, "fine", "boom"])
+    assert sorted(seen) == sorted([long_name, "fine", "boom"])
 
 
 def test_a_long_saved_name_makes_a_short_file_name():

@@ -22,7 +22,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import verification
-from ..models import Edition, Game, Platform
+from ..models import Edition, Game, Platform, title_fits
 
 # Region names used in No-Intro and Redump file names. Anything in a
 # parenthesised group made only of these (comma-separated) is a region list.
@@ -327,7 +327,7 @@ def want(s: Session, platform: Platform, titles: list[str]) -> list[Game]:
     for title in titles:
         key = normalize(title)
         g = known.get(key)
-        if g is None or key in existing:
+        if g is None or key in existing or not title_fits(g.title):
             continue
         existing.add(key)
         game = Game(title=g.title, slug=_slug(g.title), platform_id=platform.id, monitored=True)
